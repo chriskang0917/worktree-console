@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { clip, isConsoleSession, readEvents, transcriptFor, writeManaged } from "./log.mjs";
-import { CACHE_HANDOFF_TEXT, KEEPALIVE_TEXT, TAKEOVER_HEAD } from "../../../hooks/keepalive-text.mjs";
+import { CACHE_HANDOFF_TEXT, KEEPALIVE_REPLY, KEEPALIVE_TEXT, TAKEOVER_HEAD } from "../../../hooks/keepalive-text.mjs";
 import { maybeTerminals, terminals } from "./terminals.mjs";
 import { stopDigest } from "./summary-read.mjs";
 import { endingOf, missedEnding } from "./ending.mjs";
@@ -280,6 +280,15 @@ function applyArchive(rows, source) {
 export { KEEPALIVE_REPLY, KEEPALIVE_TEXT } from "../../../hooks/keepalive-text.mjs";
 const KEEPALIVE = "keepalive.json";
 
+const keepaliveReply = (text) => String(text ?? "").replace(/[\s。.!！]/g, "") === KEEPALIVE_REPLY;
+
+// A session kept alive is judged by the stop it had before the keepalive, never by its 「收到」 turn.
+export function judgedStatus(s, keepalive = {}) {
+  const rec = keepalive[s.paneKey];
+  if (!s.realStatus && rec?.status && rec.phase !== "fresh" && keepaliveReply(s.status?.text)) return rec.status;
+  return s.status;
+}
+
 export function readKeepalive() {
   try {
     const value = JSON.parse(fs.readFileSync(path.join(consoleHome(), KEEPALIVE), "utf8"));
@@ -529,8 +538,11 @@ const DECIDE = new RegExp(
   ].join("|"),
 );
 
+// 「沒有需要你決定的事項」「不需要你介入」: a clause that says nothing waits on you.
+const NOT_YOU = /(?:沒有|沒|無須|無需|不需要?|不用|不必)(?:需要|要|等)?你[^，。；！？,.;!?\n]*/g;
+
 export function awaitsDecision(text) {
-  return asksNearEnd(text, (p) => DECIDE.test(p.join("\n")));
+  return asksNearEnd(text, (p) => DECIDE.test(p.join("\n").replace(NOT_YOU, "")));
 }
 
 // The fourth layer of this very stop's recap: true for 要你決定, false for 下一步, null while there is none.
@@ -591,14 +603,10 @@ export const closable = (row, session) => finishedState(row, session?.status)?.c
 
 export const YOUR_TURN = "輪到你";
 
-// A 💬 question or menu, or a ⏸ stop whose last line says 等你 (or, without one, whose recap says 要你決定), or 已完成 with work left to push.
+// A 💬 or ⏸ stop that awaitsUser holds waits on you; 🔐 and ⚠️ wait too but keep their own labels.
 export function yourTurn(row, session) {
   const status = session?.status;
-  if (status?.kind === "waiting") return true;
-  if (status?.kind !== "done") return false;
-  const ending = endingOf(status.text);
-  if (ending) return ending.wait || finishedState(row, status)?.closable === false;
-  return digestDecides(session) === true;
+  return (status?.kind === "waiting" || status?.kind === "done") && awaitsUser(status, { row, session });
 }
 
 // How a stop shows everywhere: what yourTurn holds reads 輪到你; the kind inside stays as it was.
@@ -1542,6 +1550,7 @@ function quote(text) {
 
 // One table row per claude session; worktrees without a session stay off the board.
 function boardRows(rows) {
+  const keepalive = readKeepalive();
   return rows.flatMap((row) =>
     row.sessions.map((session) => ({
       repo: row.repo,
@@ -1550,7 +1559,7 @@ function boardRows(rows) {
       stage: row.stage ?? "—",
       kind: session.status.kind,
       archived: !!session.archived,
-      state: turnLabel(row, session, { board: true }),
+      state: turnLabel(row, { ...session, status: judgedStatus(session, keepalive) }, { board: true }),
       activity: lastActivity(session.status),
     })),
   );

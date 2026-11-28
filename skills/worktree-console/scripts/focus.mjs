@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { LABELS, YOUR_TURN, awaitsUser, yourTurn, batchSheet, closable, finishedState, readKeepalive, readNames, textStop, consoleHome, fillTitle, firstInstruction, lastActivity, needsYou, pendingItems, reportLines, sessionCaption, sessionTag, sessionTranscript, stopFields } from "./lib.mjs";
-import { judgedStatus, waitingGroups } from "./waiting-line.mjs";
+import { LABELS, YOUR_TURN, yourTurn, batchSheet, closable, finishedState, readKeepalive, readNames, textStop, consoleHome, fillTitle, firstInstruction, lastActivity, needsYou, pendingItems, reportLines, sessionCaption, sessionTag, sessionTranscript, stopFields } from "./lib.mjs";
+import { judgedStatus, listedAs, readBumped, waitingGroups } from "./waiting-line.mjs";
 import { bandRows, weeklyReport } from "./band.mjs";
 import { guideFor, readGuide } from "./guide-record.mjs";
 import { logEvent } from "./log.mjs";
@@ -84,10 +84,11 @@ export function focusOwnerOk(owner, { claim = false, now = Date.now() } = {}) {
   return true;
 }
 
-// One entry per stop that is your turn; a new stop of the same session gets a new key. A 已完成 stop with nothing left is closable, not your turn.
-function focusEntries(rows, keepalive = readKeepalive()) {
+// One entry per stop the waiting line lists as 等待 or 延後處理; a new stop of the same session gets a new key.
+function focusEntries(rows, { keepalive = readKeepalive(), delegated = readDelegated(), bumped = readBumped() } = {}) {
+  const waits = new Set(["waiting", "skipped"]);
   return pendingItems(rows)
-    .filter((item) => item.kind !== "text" || awaitsUser(judgedStatus(item.session, keepalive), { row: item.row, session: item.session }))
+    .filter((item) => waits.has(listedAs(item.session, delegated, bumped, keepalive, item.row)))
     .map((item) => {
       const since = item.session.since ?? item.session.agent?.stateStartedAt ?? null;
       const kind = item.session.status.kind;
@@ -136,7 +137,7 @@ const person = (s, at, extra = {}) => ({ paneKey: s.paneKey ?? null, handle: s.h
 
 // You replied to the stop on the band: the first other one in the queue comes up at once, or the band waits for this session with no time limit.
 function afterReply(state, entries, who, at, text = null) {
-  const open = order(entries.filter((e) => !state.answered.includes(e.key) && !sameSession(who, e)), state);
+  const open = order(entries.filter((e) => !e.held && !state.answered.includes(e.key) && !sameSession(who, e)), state);
   const replied = [...(state.replied ?? []).filter((s) => !sameSession(s, who)), person(who, at, { text, pin: true })].slice(-REPLIED_MAX);
   const next = open[0] ?? null;
   if (next) return { ...state, replied, current: next.key, wait: null, sent: person(who, at, { text }) };
@@ -166,7 +167,8 @@ export function focusStep(prev, entries, now = Date.now(), { sessions = [], hold
     seen: { ...keepLive(prev.seen), ...Object.fromEntries(fresh.map((e) => [e.key, now])) },
     sent: prev.sent && !returned.some((e) => sameSession(prev.sent, e)) ? prev.sent : null,
   };
-  const open = () => order(entries.filter((e) => !state.answered.includes(e.key)), state);
+  const unanswered = () => order(entries.filter((e) => !state.answered.includes(e.key)), state);
+  const open = () => unanswered().filter((e) => !e.held);
   const sessionOf = (who) => sessions.find((s) => sameSession(s, who)) ?? null;
   if (state.current && !open().some((e) => e.key === state.current)) {
     const paneKey = state.current.slice(0, state.current.indexOf("@"));
@@ -187,7 +189,7 @@ export function focusStep(prev, entries, now = Date.now(), { sessions = [], hold
   if (current) wait = null;
   const key = current?.key ?? null;
   const currentAt = key && key !== prev.current ? now : state.currentAt ?? 0;
-  const queue = open().filter((e) => e !== current);
+  const queue = unanswered().filter((e) => e !== current);
   return { state: { ...state, wait, current: key, currentAt }, current, queue, wait };
 }
 
@@ -216,7 +218,7 @@ export function focusReplied(prev, entries, sessions, now = Date.now()) {
 // 8 on the band: the stop on screen goes behind everything else and the first one in the queue comes up;
 // while the band waits for a session, the first one in the queue comes up and that session goes first when it is back.
 export function focusSkip(prev, entries = [], now = Date.now()) {
-  const open = (state) => order(entries.filter((e) => !(state.answered ?? []).includes(e.key)), state);
+  const open = (state) => order(entries.filter((e) => !e.held && !(state.answered ?? []).includes(e.key)), state);
   if (prev.current) {
     const state = { ...prev, bumped: { ...prev.bumped, [prev.current]: now } };
     const next = open(state).find((e) => e.key !== prev.current);
@@ -261,11 +263,11 @@ function sessionFacts(rows) {
 }
 
 // Loads the saved focus, applies `change` (a reply, 8), steps it over `rows` and saves it back.
-// Only urgent questions reach the band: one the advisor is still judging, or has answered for the user, stays off it.
+// Only urgent questions reach the band: one the advisor has answered for the user stays off it, one it is still judging waits in the queue (`held`).
 // `hold` comes from the mod's poll (a draft in the prompt, or the console's turn running); other callers keep the last one it saved.
 export function syncFocus(rows, { now = Date.now(), change = null, heartbeat = false, hold = undefined } = {}) {
   let state = loadFocus();
-  const entries = onBand(focusEntries(rows), rows, now);
+  const entries = markHeld(focusEntries(rows), rows, now);
   if (change) state = change(state, entries, now);
   if (hold !== undefined) state = { ...state, hold };
   const sessions = sessionFacts(rows);
@@ -278,10 +280,14 @@ export function syncFocus(rows, { now = Date.now(), change = null, heartbeat = f
 }
 
 // Any failure here keeps every question on the band, so a judging bug never hides one.
-function onBand(entries, rows, now) {
+function markHeld(entries, rows, now) {
   try {
-    const off = new Set(verdicts(rows, { now }).filter((v) => !v.verdict.band).map((v) => v.item.session));
-    return entries.filter((e) => !off.has(e.item.session));
+    const judged = new Map(verdicts(rows, { now }).map((v) => [v.item.session, v.verdict]));
+    return entries.flatMap((e) => {
+      const v = judged.get(e.item.session);
+      if (!v || v.band) return [e];
+      return v.wait ? [{ ...e, held: true }] : [];
+    });
   } catch {
     return entries;
   }

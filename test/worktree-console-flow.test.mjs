@@ -784,6 +784,33 @@ test("💬 題一律輪到你：一般句子問的題，摘要寫下一步也留
   assert.equal(lib.yourTurn(null, s), true);
 });
 
+test("看板的「輪到你」和等待清單同一套判斷：沒寫結尾行、最後一段請你確認的 ⏸ 兩處都算", () => {
+  const s = { handle: "confirm", paneKey: "confirm", since: 5, status: { kind: "done", text: "MR 已開好。\n\n請確認要不要合併。" }, agent: { stateStartedAt: 5 } };
+  assert.equal(line.listedAs(s), "waiting");
+  assert.equal(lib.yourTurn(null, s), true);
+  const plain = { ...s, handle: "plain-done", paneKey: "plain-done", status: { kind: "done", text: "MR 已開好。" } };
+  assert.equal(line.listedAs(plain), null);
+  assert.equal(lib.yourTurn(null, plain), false);
+});
+
+test("advisor 還在判的題：算在排隊裡、不會成為目前這件；回了目前這件也不會換成它", () => {
+  const [a, held] = [entry("a", 100), entry("h", 200, { held: true })];
+  let view = focusStep(emptyFocus(), [held], 1_000);
+  assert.equal(view.current, null, "只有判斷中的題時不上第一行");
+  assert.deepEqual(keys(view.queue), ["h@200"], "但算在排隊裡");
+  view = focusStep(view.state, [a, held], 2_000);
+  assert.equal(view.current.key, "a@100");
+  assert.deepEqual(keys(view.queue), ["h@200"]);
+  const live = facts([["a", "waiting", 100], ["h", "waiting", 200]]);
+  view = focusStep(focusReplied(view.state, [a, held], [{ paneKey: "a", handle: "h-a", tag: "a", at: 3_000, text: "好" }], 3_000), [a, held], 3_000, { sessions: live });
+  assert.equal(view.current, null, "回完不換成判斷中的題");
+  assert.equal(view.wait?.tag, "a");
+  assert.deepEqual(keys(view.queue), ["h@200"]);
+  assert.equal(focusSkip(view.state, [held], 3_500).current, null, "8 也不會叫出判斷中的題");
+  view = focusStep(view.state, [{ ...held, held: false }], 4_000, { sessions: facts([["a", "busy", 3_100], ["h", "waiting", 200]]) });
+  assert.deepEqual(keys(view.queue), ["h@200"], "判完要你回時照常排隊");
+});
+
 test("Orca 這類比不了停下時間的 session：摘要對不上這次的回覆內容就不用，不拿上一次停下的摘要判", () => {
   const home = process.env.WORKTREE_CONSOLE_HOME;
   fs.mkdirSync(path.join(home, "summaries"), { recursive: true });

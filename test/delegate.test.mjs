@@ -247,6 +247,22 @@ test("代回送失敗：補一行「未送出」、撤回 advisor 紀錄，題�
   assert.equal(verdicts(w.rows, { now: NOW }).find((v) => v.item.session === w.session).verdict.band, true);
 });
 
+test("advisor 還在判的題：等待清單有它，面板排隊也算它（focus.json 的 queuedIds），只是不上第一行", async () => {
+  const { syncFocus } = await import("../skills/worktree-console/scripts/focus.mjs");
+  const { waitingGroups } = await import("../skills/worktree-console/scripts/waiting-line.mjs");
+  const w = world({ since: NOW - 10_000 });
+  advisor({ path: w.dir, status: "pending" });
+  const home = consoleHome();
+  assert.equal(verdicts(w.rows, { now: NOW })[0].verdict.wait, true, "前提：advisor 還在判");
+  const view = syncFocus(w.rows, { now: NOW });
+  assert.deepEqual(waitingGroups(w.rows, { now: NOW }).waiting, [w.row.label]);
+  assert.equal(view.current, null);
+  assert.deepEqual(view.queue.map((e) => e.tag), [w.row.label]);
+  const saved = JSON.parse(fs.readFileSync(path.join(home, "focus.json"), "utf8"));
+  assert.equal(saved.currentId, null);
+  assert.equal(saved.queuedIds.length, 1);
+});
+
 test("沒裝 advisor 時一律照舊上橫條，不代回", () => {
   const w = world();
   process.env.ADVISOR_HOME = path.join(tmp, "no-advisor");
@@ -428,7 +444,7 @@ test("waiting-line：等使用者的說法——回我「…」、按「…」�
   for (const t of ["改好了，回我「定稿」就收尾。", "在審核頁按「送出決定」。", "三條都看完就送出決定。", "審核頁開好了，請在上面勾選要修的。", "確認頁上選一個方案。", "這裡需要你看一下截圖。", "你同意的話我就合併。", "這個方向等你拍板。", "還有兩條待你處理。", "回 a／b／c 其中一個。", "回 a 或 b。"]) {
     assert.equal(awaitsDecision(`已經跑完。\n\n${t}`), true, t);
   }
-  for (const t of ["有問題再跟我說。", "想看細節可以告訴我。", "這步不需要你介入。", "不用等你回，我會接著做。", "期待你的回饋。"]) {
+  for (const t of ["有問題再跟我說。", "想看細節可以告訴我。", "這步不需要你介入。", "CI 綠燈，沒有需要你決定的事項。", "沒有要你處理的事。", "不用等你回，我會接著做。", "期待你的回饋。"]) {
     assert.equal(awaitsDecision(`已經跑完。\n\n${t}`), false, t);
   }
 });
