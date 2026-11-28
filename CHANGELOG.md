@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.25.2
+
+- fix(focus): count stops the advisor is still judging in the queue and judge 等你 one way everywhere
+
 ## 1.25.1
 
 - fix(hooks): drop the ending-line rule from a console's SessionStart rules

@@ -1117,7 +1117,7 @@ test("看板每列顯示寬度不超過 100 欄（中文與 emoji 算 2 格）�
   for (const line of tableLines(shot)) assert.ok(displayWidth(line) <= BOARD_WIDTH, `${displayWidth(line)}: ${line}`);
   const t = table(shot.join("\n"));
   assert.deepEqual(t.rows.map((r) => [r[0], r[1], r[3]]), [
-    ["⏸ 回覆完畢", "dev", "實作中"],
+    ["💬 輪到你", "dev", "實作中"],
     ["💬 輪到你", "PROJ-6700", "已推送"],
     ["⏸ 回覆完畢", "PROJ-6923", "實作中"],
   ]);

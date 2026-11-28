@@ -1,9 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { KEEPALIVE_REPLY, awaitsDecision, awaitsUser, closable, consoleHome, readKeepalive, sessionTag } from "./lib.mjs";
+import { awaitsDecision, awaitsUser, closable, consoleHome, judgedStatus, readKeepalive, sessionTag } from "./lib.mjs";
 import { autoReplyOf, readDelegated } from "./auto-reply.mjs";
 
-export { awaitsDecision, awaitsUser };
+export { awaitsDecision, awaitsUser, judgedStatus };
 
 const ONE_DAY_MS = 24 * 3_600_000;
 
@@ -23,15 +23,6 @@ export function readBumped(home = consoleHome()) {
   } catch {
     return {};
   }
-}
-
-const keepaliveReply = (text) => String(text ?? "").replace(/[\s。.!！]/g, "") === KEEPALIVE_REPLY;
-
-// A session kept alive is judged by the stop it had before the keepalive, never by its 「收到」 turn.
-export function judgedStatus(s, keepalive = {}) {
-  const rec = keepalive[s.paneKey];
-  if (!s.realStatus && rec?.status && rec.phase !== "fresh" && keepaliveReply(s.status?.text)) return rec.status;
-  return s.status;
 }
 
 // Which group a session goes in: auto, skipped, waiting, running, closable, or null. Without `row` no git is read, so nothing is closable.
