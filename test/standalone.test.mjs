@@ -125,7 +125,7 @@ test("「agent-skills:」只出現在 README 與舊對話紀錄的測試資料",
 test("plugin 名稱是 worktree-console；marketplace 列出 worktree-console、focus-show、tool-dots 與 task-list", () => {
   assert.equal(json(".claude-plugin/plugin.json").name, "worktree-console");
   const market = json(".claude-plugin/marketplace.json");
-  assert.deepEqual(market.plugins.map((p) => [p.name, p.source]), [["worktree-console", "."], ["focus-show", "./mods/focus-show"], ["tool-dots", "./mods/tool-dots"], ["task-list", "./plugins/task-list"]]);
+  assert.deepEqual(market.plugins.map((p) => [p.name, p.source]), [["worktree-console", { source: "url", url: "git@github.com:chriskang0917/worktree-console.git" }], ["focus-show", "./mods/focus-show"], ["tool-dots", "./mods/tool-dots"], ["task-list", "./plugins/task-list"]]);
   assert.equal(json("mods/focus-show/.claude-plugin/plugin.json").name, "focus-show");
   assert.equal(json("mods/tool-dots/.claude-plugin/plugin.json").name, "tool-dots");
   assert.equal(json("plugins/task-list/.claude-plugin/plugin.json").name, "task-list");
