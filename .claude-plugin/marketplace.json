@@ -8,7 +8,10 @@
   "plugins": [
     {
       "name": "worktree-console",
-      "source": ".",
+      "source": {
+        "source": "url",
+        "url": "git@github.com:chriskang0917/worktree-console.git"
+      },
       "description": "中控台本體（skills: worktree-console, handoff）、專注橫條、過程紀錄與自動交棒 hook。"
     },
     {
