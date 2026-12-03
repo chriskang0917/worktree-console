@@ -1,12 +1,8 @@
 # Changelog
 
-## 1.25.1
+## 1.25.2
 
-- fix(hooks): drop the ending-line rule from a console's SessionStart rules
-
-## 1.25.0
-
-- feat: scripted status band above the prompt, no auto-switching, scripted reply endings and review unlock elsewhere
+- revert: roll back #58 and #59 to 1.24.2
 
 ## 1.24.2
 
