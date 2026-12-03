@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.25.2
+
+- revert: roll back #58 and #59 to 1.24.2
+
 ## 1.24.2
 
 - fix(handoff): open /goal with the CLAUDE.md stop-point rule and let child sessions push feature branches
