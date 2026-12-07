@@ -18,7 +18,7 @@
 2. `orca linear issue <KEY-n> --json` 讀票（Linear 只讀：不改狀態、不留言）。讀不到就說明原因，請使用者貼票的內容。
 3. 找母票（orca 的回傳沒有母票欄位，只能反查）：把票名開頭的 `[…]` 前綴去掉後跑 `orca linear search "<標題>" --limit 5 --json`，扣掉這張票自己；對每個候選跑 `orca linear issue <候選> --children --json`，子票清單裡有這張票的就是母票。都沒有就當沒有母票。
 4. 決定預定 repo 與 branch 名稱。預定 repo 預設是啟動中控台的 repo；使用者指定別的 repo（名稱對 `orca repo list --json` 的 `displayName`）就改用它，以下的 `$TARGET` 指它的主 checkout。branch 名稱：先讀 `<base>/references/branch-naming.md`。沒有母票時，預定 branch＝第 2 步讀到的 `result.issue.branchName`。有母票時，先看 `orca worktree list --json` 裡所有 repo 的 worktree，branch 名稱含母票號（不分大小寫）的就整串照用（前後端分在不同 repo，名稱要完全一樣）；沒有就用母票的 branchName（`orca linear issue <母票號> --json`）。讀不到 branchName 才在 `$TARGET` 照 `branch-naming.md` 取名，有母票時票號用母票號、功能描述取自母票標題。**不另外停下來問名稱**，也不要寫死任何個人前綴。
-5. 回一段對齊摘要，開頭 `[KEY-n] 對齊`（使用者給了名稱就寫 `[<名稱>] 對齊`），內容：這張票要做什麼（2～4 行）；有母票時一行 `子票 <KEY-n> → 母票 <母票號>《<母票標題>》`請使用者確認，沒找到時一行「沒查到母票，branch 用這張票的 Linear branch 名稱」；一行 `預定 repo：<名稱>`；預定 branch 名稱（使用者指定的名稱不合規時，照 `branch-naming.md` 加一行提醒與建議名稱）；一行 `需求訪談：做` 或 `需求訪談：不做`；使用者給了名稱時一行 `名稱：<名稱>`（規則見 SKILL.md〈名稱〉，不合格式或撞名就在這裡說原因並請他換一個）；以及固定問句「確認後就開工？」。使用者說「名稱 <名稱>」「叫它 <名稱>」就是給名稱；沒給就不寫這行，照舊用票號或暱稱。使用者否定母票、補給母票號或改 repo，就照他說的重做第 4 步。
+5. 回一段對齊摘要，開頭 `[KEY-n] 對齊`（使用者給了名稱就寫 `[<名稱>] 對齊`），內容：這張票要做什麼（2～4 行）；有母票時一行 `子票 <KEY-n> → 母票 <母票號>《<母票標題>》`請使用者確認，沒找到時一行「沒查到母票，branch 用這張票的 Linear branch 名稱」；一行 `預定 repo：<名稱>`；預定 branch 名稱（使用者指定的名稱不合規時，照 `branch-naming.md` 加一行提醒與建議名稱）；一行 `需求訪談：做` 或 `需求訪談：不做`；使用者給了名稱時一行 `名稱：<名稱>`（規則見 `naming.md`〈名稱〉，不合格式或撞名就在這裡說原因並請他換一個）；以及固定問句「確認後就開工？」。使用者說「名稱 <名稱>」「叫它 <名稱>」就是給名稱；沒給就不寫這行，照舊用票號或暱稱。使用者否定母票、補給母票號或改 repo，就照他說的重做第 4 步。
 6. **使用者確認之前，不呼叫 `orca worktree create`、不啟動任何子 session。** 使用者改 branch 名稱或 repo 就照新的。
 
 ### 沒有票

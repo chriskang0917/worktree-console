@@ -21,7 +21,7 @@
 
 ## 開暫存 worktree
 
-- 不經對齊、不問使用者：使用者有給名稱（例如「問：README 在講什麼？名稱 docs」）就帶 `--name <名稱>`，規則見 SKILL.md〈名稱〉，被拒絕就把原因轉給使用者、不自己改名；沒給就照〈沒有票〉的規則從問題取一個 3～5 個英文小寫字母的常見單字當暱稱帶 `--nickname`（腳本只收 3～5 個字母），暱稱已被使用就換一個重跑。任務標題從問題濃縮成 ≤ 15 字的中文。
+- 不經對齊、不問使用者：使用者有給名稱（例如「問：README 在講什麼？名稱 docs」）就帶 `--name <名稱>`，規則見 `naming.md`〈名稱〉，被拒絕就把原因轉給使用者、不自己改名；沒給就照〈沒有票〉的規則從問題取一個 3～5 個英文小寫字母的常見單字當暱稱帶 `--nickname`（腳本只收 3～5 個字母），暱稱已被使用就換一個重跑。任務標題從問題濃縮成 ≤ 15 字的中文。
 - 名稱或暱稱就是它的代號，也是分頁名稱與 Claude Code session 名稱（`claude --name`；Orca 由 watcher 在它停下時送 `/rename`）。
 - `ask` 輸出逐字轉貼，不跑 `after-send`。回覆照一般 session 由 watcher／專注橫條轉來。
 - Orca 不能在 `git worktree add --detach` 開的 worktree 開分頁（實測 `orca worktree list` 不列、`orca terminal create` 逾時），所以 `ask` 用 `orca worktree create` 開，branch 是拋棄式的 `ask-<暱稱>`，移除 worktree 時一併刪除（只刪沒有 commit 的）。herdr 模式用 `git worktree add -b ask-<暱稱>` 開在 herdr 的 worktree 目錄，分頁放進該 repo 名的工作區，branch 同樣是拋棄式的。

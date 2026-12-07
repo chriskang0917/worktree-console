@@ -13,7 +13,7 @@
 | Linear | 一律用 `<base>/scripts/linear.mjs`（直接呼叫 Linear API，Orca 關著也能用），不用 `orca linear` |
 | 新 worktree 的位置 | herdr 設定檔 `[worktrees] directory`，沒設就是 `~/.herdr/worktrees/<repo>/<資料夾名稱>` |
 | 新分頁放哪個工作區 | 只看工作區名稱：放進名稱等於 repo 資料夾名的工作區（同名的有多個就選編號最小的），沒有就新開一個以 repo 名命名的工作區；分頁目前在哪個資料夾（cd 過）不影響 |
-| 分頁名稱 | 中控台開的分頁都有名稱（`herdr tab list` 不會是純數字）：新工作區的第一個分頁開好後馬上改名，其餘開的時候就帶名稱；名稱就是 session 的名稱或代號（見 SKILL.md〈名稱〉）。中控台自己的分頁叫 `console`，watcher 每輪替純數字的分頁補名稱 |
+| 分頁名稱 | 中控台開的分頁都有名稱（`herdr tab list` 不會是純數字）：新工作區的第一個分頁開好後馬上改名，其餘開的時候就帶名稱；名稱就是 session 的名稱或代號（見 `naming.md`〈名稱〉）。中控台自己的分頁叫 `console`，watcher 每輪替純數字的分頁補名稱 |
 | 暫存 session | 「問：…」「問 <repo>：…」一樣開暫存 worktree（見 `ask.md`），用 git 自己開在 herdr 的 worktree 目錄 |
 | 狀態 | 多一種 **⚠️ session 異常，需手動排程**（見下） |
 

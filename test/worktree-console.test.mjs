@@ -3628,3 +3628,105 @@ test("橫條只放緊急題：advisor 判成非緊急的題不上橫條（交給
   assert.equal(band({ urgent: "代價高的決定", brief: [] }).currentTag, "PROJ-102(question)");
   assert.equal(band(null).currentTag, "PROJ-102(question)", "停下超過 2 分鐘還沒判完算緊急");
 });
+
+const skillDir = path.join(root, "skills", "worktree-console");
+const skillText = (file) => fs.readFileSync(path.join(skillDir, file), "utf8");
+const refFiles = () => fs.readdirSync(path.join(skillDir, "references")).filter((f) => f.endsWith(".md"));
+const headings = (text) => text.split("\n").filter((l) => l.startsWith("## ")).map((l) => l.slice(3));
+const hasHeading = (text, name) => headings(text).some((h) => h.startsWith(name));
+const sectionOf = (text, name) => text.split(/\n## /).find((s) => s.startsWith(name)) ?? "";
+const lazyRows = (skill) =>
+  sectionOf(skill, "用到才讀").split("\n").filter((l) => l.startsWith("| ") && !l.startsWith("| ---") && !l.startsWith("| 時機")).map((l) => {
+    const cells = l.split(" | ");
+    return { when: cells[0], files: [...cells.at(-1).matchAll(/`([^`]+\.md)`/g)].map((m) => m[1]) };
+  });
+const MOVED = ["scripts.md", "review.md", "naming.md", "keepalive.md"];
+
+test("SKILL.md 瘦身：main 上每個段落都在 SKILL.md，或在〈用到才讀〉列到的 references 檔裡有同名段落", () => {
+  const skill = skillText("SKILL.md");
+  const listed = [...new Set(lazyRows(skill).flatMap((r) => r.files))];
+  for (const f of listed) assert.ok(fs.existsSync(path.join(skillDir, "references", f)), `〈用到才讀〉列到的 ${f} 不存在`);
+  const mainSections = ["硬需求與啟動", "腳本一覽", "實作前審核", "名稱", "主動回報", "快取續命", "待開工的票", "要改檔案時", "用到才讀", "指揮", "看板與詳情", "界線"];
+  for (const name of mainSections) {
+    const found = hasHeading(skill, name) || listed.some((f) => hasHeading(skillText(`references/${f}`), name));
+    assert.ok(found, `〈${name}〉不在 SKILL.md，也不在〈用到才讀〉列到的檔裡`);
+  }
+});
+
+test("SKILL.md 瘦身：每次都要用的段落留在 SKILL.md，〈硬需求與啟動〉含第 1～7 步與 console.mjs prompt", () => {
+  const skill = skillText("SKILL.md");
+  for (const name of ["硬需求與啟動", "狀態與階段", "主動回報", "待開工的票", "要改檔案時", "用到才讀", "指揮", "看板與詳情", "界線"]) {
+    assert.ok(hasHeading(skill, name), `SKILL.md 少了〈${name}〉`);
+  }
+  const start = sectionOf(skill, "硬需求與啟動");
+  for (let n = 1; n <= 7; n++) assert.match(start, new RegExp(`^${n}\\. `, "m"), `〈硬需求與啟動〉少了第 ${n} 步`);
+  assert.match(start, /`console\.mjs prompt`/);
+  const states = sectionOf(skill, "狀態與階段");
+  assert.match(states, /狀態只有五種/);
+  assert.match(states, /階段只有四種：未開工、規劃中、實作中、已推送/);
+});
+
+test("SKILL.md 瘦身：每則回覆第一行貼 waiting-line 的規則在 SKILL.md 的表格外", () => {
+  const lines = skillText("SKILL.md").split("\n").filter((l) => !l.startsWith("|"));
+  assert.ok(lines.some((l) => l.includes("waiting-line") && l.includes("每則回覆的第一行原樣貼")));
+});
+
+test("SKILL.md 瘦身：〈用到才讀〉的觸發詞和檔名在同一列，時機欄不寫子指令", () => {
+  const rows = lazyRows(skillText("SKILL.md"));
+  const pairs = { "scripts.md": ["問了幾次", "問過什麼", "涉入", "#n", "撞名", "參數或輸出格式"], "review.md": ["審核"], "naming.md": ["待取暱稱", "改名"], "keepalive.md": ["續命", "♻️"] };
+  for (const [file, words] of Object.entries(pairs)) {
+    for (const word of words) assert.ok(rows.some((r) => r.files.includes(file) && r.when.includes(word)), `「${word}」沒和 ${file} 在同一列`);
+  }
+  for (const r of rows) assert.doesNotMatch(r.when, /console\.mjs\s+[a-z]/);
+});
+
+test("SKILL.md 瘦身：腳本一覽每個子指令都在 scripts.md，SKILL.md 加 references 記載的子指令和 main 一樣", async () => {
+  const lines = skillText("references/scripts.md").split("\n");
+  const subs = ["board", "after-send", "detail", "resolve", "answer", "send", "nickname", "rename", "asks", "qa", "waiting-line", "stage", "review add", "review sheet", "review data"];
+  for (const sub of subs) assert.ok(lines.some((l) => new RegExp(`^\\| \`console\\.mjs ${sub}[ \\\\\`]`).test(l)), `scripts.md 少了 ${sub} 那列`);
+  assert.ok(lines.some((l) => l.startsWith("| `node <base>/scripts/involvement.mjs ")));
+  assert.ok(lines.some((l) => l.startsWith("| `watch.mjs ")));
+  const { documentedSubcommands } = await import("../skills/worktree-console/scripts/console-usage.mjs");
+  const onMain = ["prompt", "board", "archived", "todo", "after-send", "detail", "resolve", "answer", "send", "nickname", "rename", "asks", "qa", "waiting-line", "stage", "review", "reply", "archive", "repo-match", "ask", "ask-tab", "close-check", "close", "focus", "unarchive", "handoff", "open", "start", "move", "misjudge", "await-start", "title", "report", "prune"];
+  assert.deepEqual(documentedSubcommands(skillDir).sort(), onMain.sort());
+});
+
+test("SKILL.md 瘦身：搬走的段落不在 SKILL.md 留第二份", () => {
+  const skill = skillText("SKILL.md");
+  for (const f of MOVED) {
+    for (const line of skillText(`references/${f}`).split("\n")) {
+      if ([...line.trim()].length >= 40) assert.ok(!skill.includes(line.trim()), `${f} 這行在 SKILL.md 也有：${line.slice(0, 40)}`);
+    }
+  }
+  for (const name of ["腳本一覽", "實作前審核", "名稱", "快取續命"]) assert.ok(!hasHeading(skill, name), `SKILL.md 還有〈${name}〉`);
+  assert.ok(!skill.split("\n").some((l) => l.startsWith("| `console.mjs")));
+});
+
+test("SKILL.md 瘦身：段落引用都對得到同名段落，auto-handoff 說的第 6 步掛 watcher 仍在", () => {
+  const names = "硬需求與啟動|腳本一覽|實作前審核|名稱|主動回報|快取續命|待開工的票|要改檔案時|指揮|看板與詳情|界線";
+  const re = new RegExp(`(?:\`?(?:<base>/)?(?:references/)?([A-Za-z][\\w-]*\\.md)\`?)?〈(${names})〉`, "g");
+  const sources = [["SKILL.md", skillText("SKILL.md")], ...refFiles().map((f) => [`references/${f}`, skillText(`references/${f}`)]), ["hooks/auto-handoff.mjs", fs.readFileSync(path.join(root, "hooks", "auto-handoff.mjs"), "utf8")]];
+  let count = 0;
+  for (const [file, text] of sources) {
+    for (const m of text.matchAll(re)) {
+      count++;
+      const line = text.slice(text.lastIndexOf("\n", m.index) + 1, text.indexOf("\n", m.index));
+      const rowFiles = file === "SKILL.md" && line.startsWith("| ") ? [...line.matchAll(/`([\w-]+\.md)`/g)].map((x) => `references/${x[1]}`) : [];
+      const targets = m[1] ? [m[1] === "SKILL.md" ? "SKILL.md" : `references/${m[1]}`] : ["SKILL.md", file, ...rowFiles];
+      const ok = targets.some((t) => fs.existsSync(path.join(skillDir, t)) && hasHeading(skillText(t), m[2]));
+      assert.ok(ok, `${file} 的「${m[0]}」找不到同名段落`);
+    }
+  }
+  assert.ok(count > 10);
+  assert.match(fs.readFileSync(path.join(root, "hooks", "auto-handoff.mjs"), "utf8"), /照〈硬需求與啟動〉重新啟動，第 6 步掛 watcher/);
+  assert.match(sectionOf(skillText("SKILL.md"), "硬需求與啟動"), /^6\. 掛 watcher/m);
+});
+
+test("SKILL.md 瘦身：每份 references 檔都有人指到，沒有孤兒檔", () => {
+  const files = refFiles();
+  for (const f of files) {
+    const others = ["SKILL.md", ...files.filter((g) => g !== f).map((g) => `references/${g}`)];
+    const re = new RegExp(`(?:[\`/]|\\]\\()${f.replace(/[.]/g, "\\.")}`);
+    assert.ok(others.some((o) => re.test(skillText(o))), `沒有人指到 ${f}`);
+  }
+});
