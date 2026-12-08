@@ -9,6 +9,8 @@ description: 在單一 Claude Code session 透過 orca CLI、herdr 或 Herdr app
 
 長期原則：**中控台輸出只放問題與表格**（外加送出／開工／關閉的結果行），不加說明、加總或提示行。
 
+**中控台每則回覆的第一行原樣貼 `console.mjs waiting-line --repo "$REPO"` 的輸出。**
+
 ## 硬需求與啟動
 
 本 skill 只能在 Orca、herdr 或 Herdr app 的分頁裡運作，依中控台所在的工具自動選用：`HERDR_ENV=1` → herdr 模式，否則有 `HC_TERMINAL_ID` → Herdr app 模式，否則有 `ORCA_TERMINAL_HANDLE` → Orca 模式，三者皆無就停下並說明「worktree-console 只支援 Orca、herdr 與 Herdr app」。**herdr 模式先讀 `<base>/references/herdr.md`**，其中寫明與 Orca 不同的步驟（第 1 步改查 `herdr status`、開工、Linear、⚠️ 狀態）；**Herdr app 模式先讀 `herdr.md` 再讀 `<base>/references/herdr-app.md`**（偵測方式、與舊 herdr 不同的地方、看板 pane 的位置與過期提示）；以下以 Orca 模式為主。
@@ -23,67 +25,11 @@ description: 在單一 Claude Code session 透過 orca CLI、herdr 或 Herdr app
 
 orca `--json` 回傳一律是 `{ok, result}`；`ok:false` 時看 `error.code`（例如 `timeout`、`terminal_handle_stale`、`linear_issue_required`）。branch 顯示前剝掉 `refs/heads/`。
 
-## 腳本一覽（除 `answer`、`send`、`close`、`prune`、`handoff`、`ask`、`ask-tab`、`rename`、`review done` 外不動 Orca 與 git；封存、專注模式與問問題的子指令見各自段落）
-
-| 指令 | 用途 |
-| --- | --- |
-| `console.mjs board --repo R [--aligning "[<repo>/]<票號>=<票名>"]…` | 看板：依 repo 分成多張 markdown 表格，每張上方一行 `**<repo 名稱>**`（只有一個 repo 也照樣有），表頭 `狀態｜票號｜摘要｜階段｜最後動態`，一個 session 一列（多 session 的 worktree 標 `<票號>#n`）；💤 閒置與封存的 session 移出表格，整張看板最下面空一行列跨 repo 合計 `封存 N 個、閒置 M 個`（只有數量、同一 worktree 的多個 session 各算一個；為 0 的項目不寫，全 0 不印），某 repo 全部閒置／封存時只有 `**<repo 名稱>**` 與一行 `全部閒置／封存`；只列有 claude session 的 worktree；待回覆清單不是空的時，空一行後附上。順便把自己登記成中控台 |
-| `console.mjs after-send --repo R <票號>[#n]… [--aligning …]` | 送出後接著跑，可一次帶多個 tag；印出什麼見〈指揮〉第 6 步。有 mods 時改印一行 `等 <代號> 回應中…　還有 N 題排隊`（見〈專注模式〉） |
-| `console.mjs detail --repo R <票號或數字>[#n]` | `摘要：<完整票名>`、repo、branch、worktree 路徑；單一 session 列 terminal 與狀態，多 session 時逐一列出 `#n <狀態>｜<handle>｜最後指令：…`，帶 `#n` 只看該 session；其下每個待你處理的 session 各空一行接一段回報，與 watcher 回報同一格式（標題＋完整引用框或選單表格），🔄 執行中、💤 閒置不出 |
-| `console.mjs resolve --repo R <票號或數字>[#n]` | `{match:"none"\|"one"\|"many", rows:[{repo,main,ticket,branch,path,handle,session,tag,status,prompt}]}`，一筆＝一個 session；沒有 session 的 worktree 也找得到（handle 為 null）|
-| `console.mjs answer --repo R <票號>[#n] <答案>` | 代按子 session 開著的選單，或回 🔐 授權請求 `允許`／`拒絕`（見〈指揮〉），送完等它離開等待狀態；輸出 `[票號] 已選擇：…`／`[票號] 已允許`／`[票號] 已拒絕`，失敗 exit 1 且不送任何按鍵 |
-| `console.mjs send --terminal H --tag T -- <文字>` | 把文字送進子 session 並讀畫面確認（見〈指揮〉第 1 步）：`[T] 已送出`、`[T] 已送出（排隊中）`、`[T] 已送出（已按 Esc 退回對話後重送）`；子 session 執行中卻還沒在畫面上看到那句時印未確認狀態 `[T] 已送出（子 session 執行中，畫面上還沒看到這句，等它停下再確認）` 並 exit 0；未送達印 `[T] 未送達：<原因>` 加畫面最後幾行並 exit 1 |
-| `console.mjs nickname --repo R <branch 或代號> <暱稱>` | 存中控台替 worktree 取的暱稱（3～5 個英文小寫字母）：`[<暱稱>] 已存暱稱：<branch>（<repo>）`；格式不對印 `[<暱稱>] 暱稱要 3～5 個英文小寫字母`、跟任何 repo 已有的暱稱或代號撞名印 `[<暱稱>] 暱稱已被使用，請換一個`，都 exit 1 |
-| `console.mjs rename --repo R <代號> <名稱>` | 「<代號> 改名 <名稱>」：存下名稱，看板、專注橫條、待回覆清單、herdr 分頁名稱立刻換成新名稱；停著的 session 立刻送 `/rename <名稱>` 改 Claude Code session 名稱，還在跑（或等你回應、授權）的記下來，等它停下由 watcher 送。輸出 `[<名稱>] 已改名：<舊代號> → <名稱>`，有沒停下的再加一行 `<代號> 還沒停下，Claude Code session 名稱等它停下再改`；名稱不合格式或撞名印 `[<名稱>] 不能用：<原因>` 並 exit 1 |
-| `console.mjs asks [--since YYYY-MM-DD] [--days N]` | 使用者說「問了幾次」「被問幾次」時跑，輸出原樣貼出。只讀 advisor 的 `answers.jsonl`（`ADVISOR_HOME`，預設 `~/.advisor`），期間預設 `--days 7`、結束在今天（帶 `--since` 就從那天起算）。每個 worktree 一列 `代號｜問你幾次｜agent 自己能回答｜比例`，依問的次數由多到少；最下面一行本期合計，再一行前一個等長期間的合計與差值。「問你幾次」只算 `source` 是 `console` 或 `tab`、`kind` 是 `text` 或 `menu` 的回答（代回、代錯改正、自由提問不算）；「自己能回答」＝有 `childSuggestion`，且回答開頭的選項字母和它相同、回「照建議」「全照建議」開頭，或批改單回 a、b。同一個 worktree 跨交棒的 session 合成一列（`path` 往上找到 `.git` 所在的目錄），代號用它最後一筆紀錄的 `tag`。沒有紀錄印 `期間內沒有回答紀錄`。最後一行 `等待判斷：看板顯示回覆完畢、沒列入等待 N 次，其中你接著回答了 M 次（P%）` 讀事件紀錄的停下事件：⏸ 而且沒列入等待的停下，在它下次停下前你回答了它（選項字母、照建議、好／確認這類短回答，或題目裡「」引起來的字）就算一次；你另外下的新指令、續命那輪的「收到」、還沒記「有沒有列入等待」的舊停下都不算。不登記中控台、不需要 Orca 或 herdr |
-| `console.mjs qa [<代號>…] [--grep 關鍵字] [--days N \| --since 時間 [--until 時間]] [--limit N]` | 使用者要查「問過什麼、怎麼回的」時跑，輸出原樣貼出。一題一行 `時間｜代號｜問什麼｜怎麼回｜誰回的`（使用者／代回／分頁直接回），時間由舊到新。只讀不寫 advisor 的 `answers.jsonl`；沒記題目的，用同一個 session 稍早的停下事件，或子 session 最後一段補上（先讀對話副本，副本已刪就讀 `~/.claude/projects` 的原始對話），補不到寫 `（沒記到題目）`。時間接受 `YYYY-MM-DD`、`YYYY-MM-DD HH:mm`、`today`、`yesterday`、`3h`、`2d`，`--until` 給日期時算到那天結束；不帶時間只列今天，`--days N` 是含今天往前 N 天。沒有符合的印 `這段時間沒有問答紀錄`。不登記中控台、不需要 Orca 或 herdr |
-| `console.mjs waiting-line --repo R` | 印一行 `等待：…｜自動處理中：…｜在跑：…｜已跳過：…`（代號以「、」分隔，空的寫「無」）。先看子 session 回覆的最後一行（續命中的 session 看續命前記下的原題，不看「收到」）：`等你：…` 算等待、`已完成`（舊寫法 `不用等你`）不算；沒寫這行時，等待＝💬、🔐、⚠️，以及最後一段（後面只接備註、提醒、標題、分隔線時往前看，最多倒數第 4 段）在等使用者的 ⏸（「等你」「請確認」「說「定稿」」「按「送出決定」」「審核頁＋按／勾／選」「回 a／b／c」這類字，「跟我說」「告訴我」不算）；選單、🔐、⚠️ 一律算等待。自動處理中＝中控台代回後還在跑這一輪的（卡片顯示「↻ 代回中」）；在跑＝其他 🔄；已跳過＝在等你、但你在焦點橫條按過延後處理（`focus.json` 的 `bumped`）的，停下超過一天加 `（等了 N 小時）`。**中控台每則回覆的第一行原樣貼它的輸出。** |
-| `console.mjs stage --path <worktree>` | 印一行 JSON `{"stage":"<未開工｜規劃中｜實作中｜已推送>","source":"<判斷依據>"}`，判斷規則同看板的「階段」欄（見 `references/status-stage.md`），`source` 是 `dirty`、`pushed`、`ahead`、`dev-flow-plan`、`goal-file`、`interview-comment` 或 `none`；不是 git worktree 印 `{"stage":"unknown","source":"not-a-worktree"}`。只讀 git 與檔案，不登記中控台、不需要 Orca 或 herdr；給 advisor 這類背景腳本查階段用（腳本路徑記在 `~/.worktree-console/.state/managed.json` 的 `script`） |
-| `console.mjs review add --question Q --plan P (--basis 沒有前例[；補充] \| --source <出處>) --impact I --by advisor\|child --stop S [--path W]` | 記一筆沒問使用者就做的決定，寫進 `~/.worktree-console/reviews/<repo>/<branch>/review.jsonl`（編號、時間、repo、branch、票號、worktree 路徑、session、題目、當前方案、依據、影響範圍、誰代回、對應停點）。寫入時就檢查格式：缺欄位、說明句超過 40 字、程式碼區塊或行內程式碼以外的程式碼都當場拒寫並印 `第 N 件「欄位」不合格：…`。`review correct --n N …` 寫一行更正覆蓋該件內容。紀錄只往後追加，以 worktree 路徑＋編號對應，branch 改名後照樣找得到 |
-| `console.mjs review sheet [--path W] [--markdown]` | 印出這個 worktree 還沒審的審核單（格式見〈實作前審核〉）；有不合格的件就拒絕產生並印哪一件哪一欄。`--markdown` 印給 draft PR／MR 說明用的版本 |
-| `console.mjs review data\|pass\|edit\|undo\|pass-all\|ask\|done --path W …` | 焦點面板的審核單畫面用：`data` 給 JSON、`pass --n N` 通過、`edit --n N --to T` 改、`undo --n N` 把通過或改過的那件退回待審、`pass-all` 通過「照你過去的回答」那區剩下的、`ask --n N [--q Q]` 就地問（不帶 `--q` 是要範例；帶 `--q` 時在背景的 claude 答：工作目錄是這個 worktree，只開 Read、Grep、Glob，帶 `--restricted --strict-mcp-config`，用 `--add-dir` 加上這張票存在的規劃資料夾（`~/.sara-dev-flow/<repo>/<branch>`、主 checkout 的 `.goals/`），100 秒逾時；prompt 列這張票的規劃檔路徑（dev-flow 規劃資料夾裡的檔、`.goals/<slug>.md` 與它的 checklist、這條 branch 相對 base 新增或改過、或未追蹤的 spec／plan／goal／userflow／handoff／decisions／assumptions .md；找不到 base 時只列未追蹤的）並貼子 session 的對話最後一段，要它先讀規劃檔與相關程式碼再答、三句內、最後一行寫「出處：<檔案:行號>」，讀完仍查不到才回「查不到：…」）、`done` 審完：寫已審標記、把結果寫回 advisor、送一則「（中控台自動訊息，不是使用者的新指令）審核完成：N 件通過、M 件已改，請重跑剛才被擋的指令」回原 session。改狀態的子指令只有中控台與面板能跑，子 session 跑會被 hook 擋下 |
-| `node <base>/scripts/involvement.mjs [--from D] [--until D] [--days N]` | 印出涉入佔比（你回答÷全部回答）、每天回答次數、每天超過 25 分鐘沒被打斷的段數；只讀事件紀錄與 advisor 的 `answers.jsonl` |
-| `watch.mjs [--baseline <快照>] [--takeover]` | 全機唯一的常駐監看，涵蓋 Orca 所有 repo；有 session 進入待你處理的狀態就輸出回報＋完整看板並結束（有 mods 時只為定稿叫醒，只印那一則回報）；暫存 worktree 的最後一個分頁關掉後，乾淨的自動移除（見 `references/ask.md`） |
+## 狀態與階段
 
 狀態只有五種（herdr 模式多一種 ⚠️ session 異常，需手動排程，見 `references/herdr.md`）：🔄 執行中（子 session 正在做事）、🔐 等待授權（等你允許它執行工具）、💬 等待回應（問了問題或開了選單在等你答）、⏸ 回覆完畢（這一輪回完，等你下一步指令）、💤 閒置（沒有在跑）；「待你處理」包含等待授權、等待回應、回覆完畢三種。
 
 階段只有四種：未開工、規劃中、實作中、已推送。
-
-要知道是哪個 💤 閒置 session，看專注面板的「全部」分頁（卡片標「閒置」），或用代號跑 `detail`（`resolve`、指揮照樣找得到閒置 session）。watcher 回報後的看板與 `after-send` 貼的看板同一規則。為了讓整列壓在 100 欄內（中文與 emoji 算 2 格），狀態、票號、階段三欄保持原字，剩下的寬度分給摘要與最後動態，放不下就截短並以「…」結尾；完整票名看「詳情」。
-
-同一個 worktree 有兩個以上 claude session（扣掉中控台自己）時，依開啟順序編號成 `<票號>#1`、`<票號>#2`（Orca 沒給建立時間就依 paneKey 固定排序）；只有一個時不加編號。`resolve` 候選與 `detail` 用最後一則指令區分各 session；指令為空（例如接續舊對話的 session）就改顯示 `說：<該 session 最後回覆最後一段的前 20 字>`，兩者都空才顯示「（無）」。回報標題、看板列、`resolve` 的 `tag`、`detail` 都用同一套編號。不同 repo 的代號撞名時，看板、回報、待回覆清單、`resolve` 都改用加了 repo 的代號，指揮也用它；沒撞名時代號不加 repo：
-
-- 同一張票開在多個 repo：票號後面接 repo 的縮寫，例如 `sara-v2-frontend` 與 `sara-v2-backend` 的 `SARA-7063` 顯示成 `SARA-7063-fe`、`SARA-7063-be`。縮寫先看 `~/.config/worktree-console/config.json` 的 `repoAbbreviations`（`{"<repo 名稱>": "<縮寫>"}`），沒設定就把這幾個 repo 名稱共同的開頭字去掉，再把 `frontend`／`backend` 縮成 `fe`／`be`；縮完兩邊還是一樣時改接完整 repo 名稱（`SARA-7063-sara-v2-frontend`），不會出現兩個一樣的代號。
-- 其他代號撞名（例如兩個 repo 的主 checkout 都是 `dev`）：改用 `<repo 名稱>/<代號>`（如 `proj-v2/dev`）。
-
-## 實作前審核
-
-子 session 規劃時，非緊急題由中控台直接代回、它自己推測的決定也記下來；這些決定在進入實作前集中成一張審核單，由使用者在焦點面板一次審完（畫面與按鍵見 `references/focus.md`〈審核單〉）。
-
-- 開場規則：worktree-console 的 SessionStart hook 替每個 session 加四條規則：緊急名單 10 類一律停下問使用者；其他推測的決定用 `console.mjs review add --by child` 記下；CLAUDE.md〈停點〉五個條件都成立就直接做，不在結尾等「開工」「OK」「繼續」，「送出並合併」仍等使用者本人說；每次停下，最後一行固定寫 `等你：<要使用者做什麼>` 或 `已完成`。
-- 緊急名單 10 類（一律不代回、當下上待回覆）：等待授權、session 異常、不可逆或對外動作（推 main、force push、合併、刪資料或 branch、寫 Linear／Slack、改遠端設定）、代價高的決定（方向、範圍、資料寫入、權限）、需使用者本人判定的驗收與原型確認、加進〈不做〉或拿掉先前決定、要用秘密值、要連 SSH 或 RDS、連續 3 個假設失敗、判斷不出是否緊急。一則訊息只要有一題緊急，整則算緊急。判斷由 agent-skills advisor 的背景預測做（模型＋關鍵字補網），超過 2 分鐘判不出來算緊急。
-- 代回：watcher 每一輪把判成非緊急的題先記成審核項目，再用 `console.mjs reply --only <代號>` 送出（不倒數、不看題型猜中率），送失敗補一行「未送出」；中控台輸入框有字時不代回。哪些題照常上橫條、批改單與 implement 的「送審」怎麼處理，見 `references/focus.md`〈只有緊急題上橫條〉〈代回〉。
-- 攔截點（`hooks/review-gate.mjs` 的 PreToolUse）：這個 worktree 有待審代回、又沒有「已通過實作前審核」標記時，擋下前端 dev-flow 的 `approve`（含 `--auto`、`--user-said`）、後端的 `confirm-spec`、define-goal 的 `handoff-files.mjs`，以及 Edit、Write、MultiEdit、NotebookEdit 改 worktree 裡的檔（worktree 外、`.goals/`、dev-flow run folder、`spec.md`、`plan.md`、自動交棒說明檔放行），並印「先跑 console.mjs review sheet、停下等使用者審核」。比對的是子命令：flow 腳本後第一個詞是 `approve`／`confirm-spec` 才擋，`event start --phase approve` 不擋；`console.mjs review` 開頭的指令一律放行。前三個攔截點另外檢查 worktree：規劃產物以外有任何改動就擋下。讀不到審核紀錄或出錯時一律擋下並寫原因。
-- Bash：攔截點不比對 Bash 的寫法。有待審代回且沒有已審標記時，PostToolUse 在每次 Bash 前後用 `git status` 比對 worktree；規劃產物以外多出改動就鎖住這個 session（之後的改檔工具與 Bash 一律擋下，只放行 `console.mjs review` 開頭的指令），不還原檔案，審核單「先看」那區照編號多一件「規劃階段改了這些檔」列出檔名，由使用者決定留著或還原。
-- 已審標記：審完（面板 `done`，或 define-goal／前端精簡路徑回批改單）時寫入；dev-flow `reopen` 或後端 spec 改回 `status: draft` 時清掉。有標記之後新記的代回屬於實作階段，不擋流程。
-- 審核單格式：第一行 `審核單：<代號>`；第二行左邊 branch（有 PR／MR 時接 ` · PR #N`）、右邊 repo；只分「先看：沒有前例」（每件四行：題目、當前方案、依據、影響範圍）與「照你過去的回答」（每件兩行：題目、當前方案＋出處）；沒有開頭說明句、沒有提醒。每欄一句白話、40 字內、不放程式碼（寫入時就檢查）。
-- 什麼時候給使用者看：子 session 被攔截點擋下時照擋下訊息貼出審核單並停下；define-goal 與前端精簡路徑的批改單、前端完整路徑原型開好那次停下時，回報後面直接接上審核單（卡片同時顯示原型確認與「需審核 N 件」），使用者回批改單時中控台用 `reply` 送出的同時把審核單記成審完。子 session 因攔截點停下的那則訊息一律不代回。
-- 審完之後：整張審完一律送一則訊息回原 session（有改的件附在後面）；原 session 已交棒時沿交棒事件的舊／新 session 找到現在的 session，它正在工作就先排隊、停下再送；找不到交棒鏈（超過 24 小時或 dev-flow 自己換分頁）時送給那個 worktree 目前沒封存的 session。通過的件記成 advisor 猜中、改了的記成猜錯（用 advisor 的 `verdict`）。
-- draft PR／MR：watcher 偵測到這張票的 draft PR／MR 開好後，把審核單的 Markdown 版與實作階段的代回補進說明一次，和「請先看」合成一份。
-- 沒有 mods 時：使用者說「<代號> 審核」就跑 `review sheet` 原樣貼出；回「<代號> 第 N 件改成 …」跑 `review edit`，「<代號> 審核通過」把其餘的件 `review pass` 後跑 `review done`，輸出逐字轉貼。
-
-## 名稱
-
-中控台開的每個 session 都有名稱：開 claude 時一律帶 `claude --name <名稱>`（正式開工、暫存 session、臨時分頁、`open`、`move`、需求訪談交棒、自動交棒都一樣；Orca 用 `orca worktree create` 開的 session 改由 watcher 在它停下時送 `/rename`），herdr 模式的分頁也一律有名稱，中控台自己的分頁叫 `console`。名稱沒另外給時就是它的代號（票號、暱稱或 branch）。
-
-- 使用者可以在開工或開暫存 session 時給名稱（例如「PROJ-123 開工，名稱 login-fix」「問：README 在講什麼？名稱 docs」），開了之後用「<代號> 改名 <名稱>」改（跑 `console.mjs rename`，輸出逐字轉貼）。沒給名稱就照舊由中控台取暱稱。
-- 名稱只收英文小寫、數字、`-`，2～20 字元，不能和既有名稱、任何代號（含票號）或 repo 名稱重複；名稱同時是指揮用的代號，所以不合格式或撞名一律拒絕並印原因（大寫、中文、空白、21 字元都會被拒絕）。
-- 有名稱的 session，看板、專注橫條、待回覆清單、回報都顯示名稱，不顯示票號，也不加 repo；票號只出現在「詳情」的 `票號：` 一行。打名稱或原本的票號都指揮得到它。
-- herdr 模式：watcher 每一輪會替名稱還是純數字、裡面有 claude 在跑的分頁補上名稱（有使用者名稱用名稱，否則有票號用票號，再不然用 branch 或資料夾名），已經有非數字名稱的分頁不改；中控台自己的分頁改成 `console`。Orca 模式不改分頁名稱。
-
-沒票也沒暱稱的 worktree（同票同 repo 有多個 worktree 時括號裡那段也是）由中控台替它取暱稱：`board`、`after-send`、watcher 回報最後出現 `待取暱稱：<branch>（<repo>）、…` 時，這一輪先替每個 branch 取一個 3～5 個英文小寫字母、念得出意思的暱稱（例如 `feat/backend-api-request-comment` → `cmnt`），用 `console.mjs nickname` 存下（撞名就換一個再存），不必告訴使用者，存好再處理其他事。暱稱存在 `~/.config/worktree-console/nicknames.json`，之後看板、卡片、回報、`/focus-show` 都用它當代號（同票同 repo 是 `<票號>(<暱稱>)`），不加 repo 前綴；還沒取名前代號是拿掉類型前綴、截到 8 格加「…」的 branch（例如 `backend…`）。指揮時打暱稱、截短代號或完整 branch 名稱都認得。
-
-中控台之間互相排除：每個中控台跑 `board` 時會把自己的 Orca 分頁登記在 `~/.config/worktree-console/consoles.json`，登記過的分頁不上看板、不被回報；分頁關掉後自動除名。正在自動交棒的舊 session（寫交棒說明起）與新 session（確認接手前）同樣不上看板、不被回報。
 
 ## 主動回報（watcher）
 
@@ -94,28 +40,19 @@ node <base>/scripts/watch.mjs [--baseline "<上一輪最後一行 baseline: 後�
 ```
 
 - 整台機器只掛一支（所有 repo 共用）；腳本自己會用 `pgrep` 檢查，印 `[watch] already-running` 時照〈硬需求與啟動〉第 6 步問要不要接手。
-- 每一輪順手做三件不出聲的事（不叫醒中控台、不印任何東西）：中控台自己的 session 停下後送一次 `/remote-control`（每個中控台 session 只送一次，自動交棒換成新的中控台 session 時再送一次）；herdr 模式替純數字的分頁補名稱、把中控台的分頁改成 `console`（見〈名稱〉）；送出等 session 停下的 `/rename`。
+- 每一輪順手做三件不出聲的事（不叫醒中控台、不印任何東西）：中控台自己的 session 停下後送一次 `/remote-control`（每個中控台 session 只送一次，自動交棒換成新的中控台 session 時再送一次）；herdr 模式替純數字的分頁補名稱、把中控台的分頁改成 `console`（見 `naming.md`〈名稱〉）；送出等 session 停下的 `/rename`。
 - 被 watcher 叫醒時，讀它的輸出：
   - 回報：每則以 `### <emoji> <票號[#n]> <等你回應／等你選擇／等你授權／回覆完畢>` 開頭，空一行後是子 session 原文（引用框內、不截斷；原文裡的 markdown 表格放在引用框外，照樣畫成表格；herdr 模式是你上一則指令之後這一輪說的所有文字）或選單表格；文字題有這次停下的摘要時，最下面接 `── 摘要 ──` 與四層摘要（watcher 等摘要最多 15 秒）；同一輪有幾個 session 變動就有幾則。接著是先前回報過、還停在 💬／🔐 的 session，各自完整重貼一次，標題結尾加「（先前已回報，尚未回覆）」，免得使用者往上捲找。全部之後是 `---` 與一張完整看板；待回覆清單不是空的時，最後再附上。有 mods 時（只有定稿會叫醒）只印定稿那幾則回報，不附看板、待回覆清單與 `待取暱稱：`。除了最後一行 `baseline:`，其餘**整段原樣貼出**，不改寫、不摘要、不合併、不摺疊。然後立刻帶 `baseline:` 後面的內容重掛。
   - 待回覆清單：標題 `### 📋 待回覆`（不含題數），下接表格 `狀態｜代號｜問題｜選項｜建議`，收 💬、🔐，以及 ⏸ 回覆完畢（子 session 回完一輪、在等你下一步指令；問題欄放最後一句；已推送 的也收）。代號就是看板的 tag，選單多題時每題一列並加圈號（`6923①`）；選項一律以 a、b、c 標示（數字留給專注橫條切題）：文字題的選項欄由腳本截取（只看最後一個「第 N 題」之後；子 session 問「選哪個／哪一種」、建議點名清單裡的代號、或選項標「（建議）」才算選項，是非題與理由清單一律「—」；大小寫字母與數字都認，照子 session 原寫法送出）成 `a 專注模式當預設／b 預設維持現在的全…`（行首粗體段，否則到第一個「，：。—（」為止，每項最多 8 個中文字；`**A（建議）：…**` 這種寫法也認；子 session 把選項寫成表格、第一欄是 A、B 或 1、2 這類代號時，取第一欄當代號、下一欄當標籤），選單題是「字母 標籤」；回報的選單表格同樣用 a、b、c，文字題回報在引用框後附一份 `- a. …` 對照。建議只轉述子 session 自己給的（選單標 Recommended、文字寫「建議是：」「我建議」「推薦」或選項行標「（建議）」「（我的建議）」「（Recommended）」、⏸ 最後一段的「下一步建議…」），沒有就是「—」，**中控台不自己補建議**。
   - `[watch] orca-unreachable`：跑一次 `orca status --json` 回報使用者，**不重掛**，等使用者下次開口時先檢查 orca 再重掛。
   - `[watch] timeout`：直接帶 baseline 重掛，不必告訴使用者。
   - `[<暱稱>] 未移除：…`：使用者關掉暫存 worktree 最後一個分頁，但它有未 commit 改動或有 commit 所以沒自動移除（見 `references/ask.md`），只原樣貼這一行，不當待處理、不貼看板，帶 baseline 重掛。
-  - `[票號] 已自動交棒（context N%）`、`[票號] 已自動交棒（快取將到期）`、`[票號] 已交棒（手動）`、`[票號] 自動交棒失敗：…`：子 session 換手的結果（見 `handoff` skill 與〈快取續命〉），只原樣貼這一行，不當待處理、不貼看板，帶 baseline 重掛。`[票號] 續命時沒照指示只回「收到」…` 一行同樣處理。
+  - `[票號] 已自動交棒（context N%）`、`[票號] 已自動交棒（快取將到期）`、`[票號] 已交棒（手動）`、`[票號] 自動交棒失敗：…`：子 session 換手的結果（見 `handoff` skill 與 `keepalive.md`〈快取續命〉），只原樣貼這一行，不當待處理、不貼看板，帶 baseline 重掛。`[票號] 續命時沒照指示只回「收到」…` 一行同樣處理。
   - `[試營運] 到期，報告：<路徑>`：試營運到期（`automation.json` 的 `trial.until` 當天或之後、這一期還沒有報告），watcher 已用 advisor 的 `trial-report --final` 產生報告。照中控台 prompt〈中控台〉一段的試營運規則處理（內建範本 `templates/prompt.md` 有寫；自訂版沒寫就只原樣貼這一行），不貼看板，帶 baseline 重掛。開始滿 7 天時 watcher 另寫一份期中報告 `~/.advisor/reports/trial-<到期日>-midterm.md`，不印、不叫醒中控台。沒有 `automation.json`、沒裝 advisor 或產報告失敗時 watcher 什麼都不做。
   - 沒有任何輸出就結束（被另一個中控台接手停掉）：**不重掛**，回一行「監看已交給另一個中控台」。
   - 收到 watcher 背景工作被停掉的通知（task-notification 狀態 `stopped`，或寫「didn't finish before the previous session ended」，常見於中控台的 Claude Code session 重啟）：不問使用者，直接帶最後一次的 `baseline:` 加 `--takeover` 重掛；手上沒有 baseline 時只加 `--takeover`。
 - 觸發條件：任一 session 進入等待授權、等待回應或回覆完畢，且跟上一輪不同；回覆完畢與文字提問要等子 session 這一輪真的結束（Stop hook 記下結束時間）才算，選單與授權框跳出來就算（細節見 `status-stage.md`）（轉成執行中或閒置不叫醒你，下次回報的看板會反映）。不帶 `--baseline` 掛的第一輪只當基準，但停在「定稿完成（動工）：」或「定稿完成：」、停下紀錄裡還沒有這次停下的 session 會補叫醒一次（watcher 沒在跑時漏掉的定稿），只印那一則回報。使用者直接在 Orca 分頁打字造成的變動一樣會被回報（看的是狀態轉換，不是誰送的）。
 - 中控台自己的每一則回報也要以 `[票號]` 開頭；沒綁票號的用暱稱，沒有暱稱才用 branch 名稱。
-
-## 快取續命（watcher 自動做，中控台不用動手）
-
-子 session 的 prompt 快取從它停下起算一小時失效，過期後下一句話要整段重讀、貴很多。watcher 在跑時自動處理：
-
-- ⏸ 回覆完畢、或用純文字出題的 💬，停下滿 50 分鐘（Orca 的 `stateStartedAt`）沒人回：送一次固定的續命訊息，只請它回「收到」、不要做任何事。原題由中控台記住，從送出續命到你回覆前，看板、待回覆清單、專注面板一直顯示原題與原選項，不會出現「收到」。續命完全不出聲：不叫醒中控台、不重新回報、不算你回覆過，專注排隊順序不變。它多講話或動了工具時才印 `[票號] 續命時沒照指示只回「收到」，畫面照舊顯示原題`；跳出授權或選單時照實顯示。
-- 續命那輪停下後再滿 50 分鐘仍沒人回：原題是 💬 等你回答、而且 context 超過自動交棒的比例門檻（`handoff` skill 設定的比例，預設 40%）時，才用既有 handoff 流程換新 session（新 session 讀完交棒說明只原樣貼出原題），印 `[票號] 已自動交棒（快取將到期）`；⏸ 回覆完畢或 context 未達門檻就不交棒、不再送任何訊息，讓它自然過期。
-- 換手過的 session 在看板、待回覆清單、專注卡片的最後動態／問題前加「♻️」，你回覆它後消失；在你回覆前它不續命、不交棒。你回覆任一子 session 後，它的計數歸零，下次停下重新計時。
-- 🔐 等待授權、開著選單的 💬、封存、💤 閒置與拋棄式（見 `references/ask.md`）的 session 一律不碰；watcher 沒在跑時也不續命、不交棒。紀錄在 `~/.config/worktree-console/keepalive.json`。
 
 ## 待開工的票
 
@@ -145,6 +82,10 @@ node <base>/scripts/watch.mjs [--baseline "<上一輪最後一行 baseline: 後�
 | 中控台在 Herdr app 分頁裡（有 `HC_TERMINAL_ID`、沒有 `HERDR_ENV=1`）：啟動前（先讀 `herdr.md`）；看板 pane 沒出現或顯示過期 | `herdr-app.md` |
 | 「問：<問題>」、「問 <repo>：<問題>」、「<代號> 問：<問題>」，或開頭那個字像 repo 名稱（3 個字元以上）且不是中控台指令（〈問問題〉） | `ask.md` |
 | 對話出現 `/focus-show` 的輸出，或 `after-send` 印出 `等 <代號> 回應中…`（〈專注模式〉） | `focus.md` |
+| 要查某個子指令的參數或輸出格式；使用者問「問了幾次」「問過什麼、怎麼回的」或要看涉入佔比；代號帶 `#n`、不同 repo 代號撞名；要找是哪個 💤 閒置 session、看板為什麼截短（〈腳本一覽〉） | `scripts.md` |
+| 子 session 被攔截點擋下、批改單或原型確認要接審核單、使用者說「<代號> 審核」或改審核單的某一件（〈實作前審核〉） | `review.md` |
+| 輸出出現 `待取暱稱：`、開工或開暫存 session 時給了名稱、「<代號> 改名 <名稱>」（〈名稱〉） | `naming.md` |
+| 回報出現續命、`已自動交棒（快取將到期）` 的行，或看板、待回覆清單出現「♻️」（〈快取續命〉） | `keepalive.md` |
 
 ## 指揮（把話送進某張票）
 
@@ -166,7 +107,7 @@ node <base>/scripts/watch.mjs [--baseline "<上一輪最後一行 baseline: 後�
    - 扣掉剛回的仍有 💬／🔐 在等 → 只貼剩下的待回覆清單。
    - 已無 💬／🔐 在等（只剩 ⏸ 也算）→ 貼完整看板。
    - 送出失敗（未送出、`send` 回未送達、找不到票、`many` 反問要送哪一個、`answer` exit 1）→ 兩者都不貼，不跑 `after-send`。
-7. 「<代號> 改名 <名稱>」：照〈名稱〉跑 `console.mjs rename --repo "$REPO" <代號> <名稱>`，輸出逐字轉貼，不跑 `after-send`，不送任何文字進子 session（`/rename` 由腳本送）。
+7. 「<代號> 改名 <名稱>」：照 `naming.md`〈名稱〉跑 `console.mjs rename --repo "$REPO" <代號> <名稱>`，輸出逐字轉貼，不跑 `after-send`，不送任何文字進子 session（`/rename` 由腳本送）。
 8. 「<代號> 照建議」（或 `<代號> 好`／`<代號> 可以` 等明確同意，或「<代號> 照建議，第 n 題改成…」）：中控台把該代號詳情建議的具體做法展開成一段完整指令（改過的題目換成使用者的版本，其餘照建議），照第 1 步用 `console.mjs send` 送出、照第 6 步跑 `after-send`；選單或授權畫面開著時照第 3 步用 `answer` 送建議的編號或允許。**不把「照建議」原文送進子 session**。
    - 只認本次對話最近一次對該代號貼出的詳情建議，且之後 watcher 沒再回報過該代號（子 session 沒有新回覆）。不符合就不送，回一行 `[代號] 沒有可用的詳情建議，請先看「<代號> 詳情」或直接回答案`；不改用看板或待回覆清單上子 session 自己的建議。
    - 為什麼值得加：子 session 看不懂「照建議」三個字，所以要展開成完整指令。限定最近一次詳情是因為畫面上同時有子 session 自己的建議，混用會不知道送出的是哪一份。
