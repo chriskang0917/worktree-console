@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.25.3
+
+- refactor(skill): move rarely used SKILL.md sections into references
+
 ## 1.25.2
 
 - revert: roll back #58 and #59 to 1.24.2
