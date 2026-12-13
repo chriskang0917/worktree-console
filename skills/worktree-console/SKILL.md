@@ -43,12 +43,12 @@ node <base>/scripts/watch.mjs [--baseline "<上一輪最後一行 baseline: 後�
 - 每一輪順手做三件不出聲的事（不叫醒中控台、不印任何東西）：中控台自己的 session 停下後送一次 `/remote-control`（每個中控台 session 只送一次，自動交棒換成新的中控台 session 時再送一次）；herdr 模式替純數字的分頁補名稱、把中控台的分頁改成 `console`（見 `naming.md`〈名稱〉）；送出等 session 停下的 `/rename`。
 - 被 watcher 叫醒時，讀它的輸出：
   - 回報：每則以 `### <emoji> <票號[#n]> <等你回應／等你選擇／等你授權／回覆完畢>` 開頭，空一行後是子 session 原文（引用框內、不截斷；原文裡的 markdown 表格放在引用框外，照樣畫成表格；herdr 模式是你上一則指令之後這一輪說的所有文字）或選單表格；文字題有這次停下的摘要時，最下面接 `── 摘要 ──` 與四層摘要（watcher 等摘要最多 15 秒）；同一輪有幾個 session 變動就有幾則。接著是先前回報過、還停在 💬／🔐 的 session，各自完整重貼一次，標題結尾加「（先前已回報，尚未回覆）」，免得使用者往上捲找。全部之後是 `---` 與一張完整看板；待回覆清單不是空的時，最後再附上。有 mods 時（只有定稿會叫醒）只印定稿那幾則回報，不附看板、待回覆清單與 `待取暱稱：`。除了最後一行 `baseline:`，其餘**整段原樣貼出**，不改寫、不摘要、不合併、不摺疊。然後立刻帶 `baseline:` 後面的內容重掛。
-  - 待回覆清單：標題 `### 📋 待回覆`（不含題數），下接表格 `狀態｜代號｜問題｜選項｜建議`，收 💬、🔐，以及 ⏸ 回覆完畢（子 session 回完一輪、在等你下一步指令；問題欄放最後一句；已推送 的也收）。代號就是看板的 tag，選單多題時每題一列並加圈號（`6923①`）；選項一律以 a、b、c 標示（數字留給專注橫條切題）：文字題的選項欄由腳本截取（只看最後一個「第 N 題」之後；子 session 問「選哪個／哪一種」、建議點名清單裡的代號、或選項標「（建議）」才算選項，是非題與理由清單一律「—」；大小寫字母與數字都認，照子 session 原寫法送出）成 `a 專注模式當預設／b 預設維持現在的全…`（行首粗體段，否則到第一個「，：。—（」為止，每項最多 8 個中文字；`**A（建議）：…**` 這種寫法也認；子 session 把選項寫成表格、第一欄是 A、B 或 1、2 這類代號時，取第一欄當代號、下一欄當標籤），選單題是「字母 標籤」；回報的選單表格同樣用 a、b、c，文字題回報在引用框後附一份 `- a. …` 對照。建議只轉述子 session 自己給的（選單標 Recommended、文字寫「建議是：」「我建議」「推薦」或選項行標「（建議）」「（我的建議）」「（Recommended）」、⏸ 最後一段的「下一步建議…」），沒有就是「—」，**中控台不自己補建議**。
+  - 待回覆清單：標題 `### 📋 待回覆` 的表格（`狀態｜代號｜問題｜選項｜建議`，收 💬、🔐、⏸）由腳本產生，照原樣貼。選項一律以 a、b、c 標示（數字留給專注橫條切題），使用者照字母回時由 `reply` 轉成子 session 原本的寫法。建議欄只轉述子 session 自己給的建議，沒有就是「—」；中控台不自己補建議，因為使用者要分得出哪些建議來自子 session。選項與建議怎麼截取見 `references/scripts.md`〈待回覆清單〉。
   - `[watch] orca-unreachable`：跑一次 `orca status --json` 回報使用者，**不重掛**，等使用者下次開口時先檢查 orca 再重掛。
   - `[watch] timeout`：直接帶 baseline 重掛，不必告訴使用者。
   - `[<暱稱>] 未移除：…`：使用者關掉暫存 worktree 最後一個分頁，但它有未 commit 改動或有 commit 所以沒自動移除（見 `references/ask.md`），只原樣貼這一行，不當待處理、不貼看板，帶 baseline 重掛。
   - `[票號] 已自動交棒（context N%）`、`[票號] 已自動交棒（快取將到期）`、`[票號] 已交棒（手動）`、`[票號] 自動交棒失敗：…`：子 session 換手的結果（見 `handoff` skill 與 `keepalive.md`〈快取續命〉），只原樣貼這一行，不當待處理、不貼看板，帶 baseline 重掛。`[票號] 續命時沒照指示只回「收到」…` 一行同樣處理。
-  - `[試營運] 到期，報告：<路徑>`：試營運到期（`automation.json` 的 `trial.until` 當天或之後、這一期還沒有報告），watcher 已用 advisor 的 `trial-report --final` 產生報告。照中控台 prompt〈中控台〉一段的試營運規則處理（內建範本 `templates/prompt.md` 有寫；自訂版沒寫就只原樣貼這一行），不貼看板，帶 baseline 重掛。開始滿 7 天時 watcher 另寫一份期中報告 `~/.advisor/reports/trial-<到期日>-midterm.md`，不印、不叫醒中控台。沒有 `automation.json`、沒裝 advisor 或產報告失敗時 watcher 什麼都不做。
+  - `[試營運] 到期，報告：<路徑>`：試營運到期（`automation.json` 的 `trial.until` 當天或之後、這一期還沒有報告），watcher 已用 advisor 的 `trial-report --final` 產生報告。照中控台 prompt〈中控台〉一段的試營運規則處理（內建版 `<base>/references/prompt.md` 與 repo 的 `templates/prompt.md` 都有寫；自訂版沒寫就只原樣貼這一行），不貼看板，帶 baseline 重掛。開始滿 7 天時 watcher 另寫一份期中報告 `~/.advisor/reports/trial-<到期日>-midterm.md`，不印、不叫醒中控台。沒有 `automation.json`、沒裝 advisor 或產報告失敗時 watcher 什麼都不做。
   - 沒有任何輸出就結束（被另一個中控台接手停掉）：**不重掛**，回一行「監看已交給另一個中控台」。
   - 收到 watcher 背景工作被停掉的通知（task-notification 狀態 `stopped`，或寫「didn't finish before the previous session ended」，常見於中控台的 Claude Code session 重啟）：不問使用者，直接帶最後一次的 `baseline:` 加 `--takeover` 重掛；手上沒有 baseline 時只加 `--takeover`。
 - 觸發條件：任一 session 進入等待授權、等待回應或回覆完畢，且跟上一輪不同；回覆完畢與文字提問要等子 session 這一輪真的結束（Stop hook 記下結束時間）才算，選單與授權框跳出來就算（細節見 `status-stage.md`）（轉成執行中或閒置不叫醒你，下次回報的看板會反映）。不帶 `--baseline` 掛的第一輪只當基準，但停在「定稿完成（動工）：」或「定稿完成：」、停下紀錄裡還沒有這次停下的 session 會補叫醒一次（watcher 沒在跑時漏掉的定稿），只印那一則回報。使用者直接在 Orca 分頁打字造成的變動一樣會被回報（看的是狀態轉換，不是誰送的）。
@@ -62,7 +62,7 @@ node <base>/scripts/watch.mjs [--baseline "<上一輪最後一行 baseline: 後�
 
 ## 要改檔案時
 
-使用者的要求只要最後會動到檔案（不論有沒有票），一聽出來就先問「要不要開 session 做？」，不先讀 code 查原因（查原因也交給開出來的 session）。同意 → 有票走〈開票（對齊）〉，沒票走其中的〈沒有票〉；不同意 → 不改任何檔案。只是在 repo 裡問問題（不改檔案）走 `references/ask.md`。唯一例外是〈待開工的票〉的個人設定檔。
+使用者的要求只要最後會動到檔案（不論有沒有票），一聽出來就先問「要不要開 session 做？」，不先讀 code 查原因（查原因也交給開出來的 session）。同意 → 有票走〈開票（對齊）〉，沒票走其中的〈沒有票〉；不同意 → 不改任何檔案。只是在 repo 裡問問題（不改檔案）走 `references/ask.md`。例外只有兩個：〈待開工的票〉的個人設定檔，以及試營運的 `automation.json`（照中控台 prompt 的試營運規則改）。
 
 ## 用到才讀
 
@@ -90,7 +90,7 @@ node <base>/scripts/watch.mjs [--baseline "<上一輪最後一行 baseline: 後�
 ## 指揮（把話送進某張票）
 
 1. 使用者的話開頭是數字或票號，可帶 `#n` 指定 session、`<repo>/` 指定 repo（例如「6923 跑測試」、「PROJ-6923 繼續」、「6923#2 停下」、「proj-v2/dev 繼續」）；任何 repo 的 session 都一樣送 → `console.mjs resolve --repo "$REPO" <開頭那段>`：
-   - `one` 且有 handle：`console.mjs send --terminal <handle> --tag <tag> -- "<其餘內容>"`，輸出逐字轉貼。不直接用 `orca terminal send`：它回 `accepted:true` 只代表 Orca 收下，子 session 停在 `/workflows` 這類檢視頁時文字會被吃掉。腳本送出後讀畫面：那句話已進對話或排隊中才算送達；子 session 執行中（畫面有轉圈行、Orca 回報不是停下，或查不到狀態都算）卻沒看到那句時，一律不送 Esc（執行中按 Esc 會中斷工作）、不重送，回報未確認（exit 0，算送出成功，照第 6 步接著跑）；子 session 已停下時，畫面不是一般對話（看不到輸入框或認出檢視頁）就送 Esc 退回對話重送一次；一般對話畫面卻沒看到（可能被收成 `Pasted text`）時改讀子 session 對話紀錄的最後一則指令，含這段文字就算送達；紀錄也沒有才不送 Esc、不重送，直接回報未送達。未送達不自行再送。
+   - `one` 且有 handle：`console.mjs send --terminal <handle> --tag <tag> -- "<其餘內容>"`，輸出逐字轉貼。不直接用 `orca terminal send`：它回 `accepted:true` 只代表 Orca 收下，子 session 停在 `/workflows` 這類檢視頁時文字會被吃掉；`send` 會讀畫面確認送達，必要時自己按 Esc 退回對話重送一次（判斷規則見 `references/scripts.md`）。exit 0（含「未確認」）算送出成功，照第 6 步接著跑；回報未送達時不自行再送，也不自己送 Esc（子 session 執行中按 Esc 會中斷工作）。
    - `one` 但 handle 是 null（💤 閒置、沒有 claude 分頁）：
      `orca terminal create --worktree path:<path> --command "claude --continue" --json` →
      `orca terminal wait --terminal <新 handle> --for tui-idle --timeout-ms 60000 --json`，`satisfied:true` 才照上一條用 `console.mjs send --terminal <新 handle>` 送第一句；否則回報未送出。

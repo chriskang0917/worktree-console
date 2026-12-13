@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.25.4
+
+- docs(skill): trim script internals and stale notes from console prompts
+
 ## 1.25.3
 
 - refactor(skill): move rarely used SKILL.md sections into references

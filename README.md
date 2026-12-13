@@ -68,7 +68,7 @@ worktree-console 是一個 Claude Code plugin。在 [Orca](https://github.com/st
 | `關掉 <票號>` | 確認 worktree 可以安全移除，再關掉它 |
 | `清理 branch` 或 `prune` | 列出本機 branch 與 worktree，標 CANDIDATE 或 KEEP（已合併或 squash 合併，附原因）；你確認後才刪 |
 | `/worktree-console:handoff` | 把目前的 session 交棒給新的 session |
-| 面板上「待審核」的卡按 Enter | 打開這張票的審核單：Enter 通過、`e` 改、`x` 問、`a` 通過「照你過去的回答」那區（見 `references/focus.md`〈審核單〉） |
+| 面板上「待審核」的卡按 Enter | 打開這張票的審核單：Enter 通過、`e` 改、`x` 問、`a` 通過「照你過去的回答」那區（見 `references/focus-ui.md`〈審核單〉） |
 | `node skills/worktree-console/scripts/involvement.mjs --from <日期> --until <日期>` | 印出你涉入的佔比、每天回答幾次、每天有幾段超過 25 分鐘沒被打斷 |
 
 狀態存在 `~/.config/worktree-console/`（中控台登記、專注狀態、封存、設定與你自己的 `prompt.md`）、`~/.config/claude-handoff/`（交棒設定與說明）和 `~/.worktree-console/`（過程紀錄）。用到 Linear token 時，它存在 macOS 鑰匙圈的 `worktree-console-linear`。

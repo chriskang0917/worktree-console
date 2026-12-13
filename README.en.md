@@ -67,7 +67,7 @@ Open Claude Code in an Orca, herdr or Herdr app tab inside one of your repos, th
 | `<tag> 改名 <name>` | Renames a session: board, focus band, herdr tab and Claude Code session name all change |
 | `關掉 <ticket>` | Checks the worktree is safe to remove, then closes it |
 | `清理 branch` or `prune` | Lists local branches and worktrees as CANDIDATE or KEEP (merged or squash-merged, with the reason); deletes only after you confirm |
-| Enter on a 待審核 card in the panel | Opens that ticket's review sheet: Enter passes, `e` changes, `x` asks, `a` passes the 照你過去的回答 section (see `references/focus.md`, 審核單) |
+| Enter on a 待審核 card in the panel | Opens that ticket's review sheet: Enter passes, `e` changes, `x` asks, `a` passes the 照你過去的回答 section (see `references/focus-ui.md`, 審核單) |
 | `node skills/worktree-console/scripts/involvement.mjs --from <date> --until <date>` | Prints how much you were pulled in, answers per day, and stretches of more than 25 minutes without an interruption |
 | `/worktree-console:handoff` | Hands the current session over to a fresh one |
 
