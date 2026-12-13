@@ -2648,7 +2648,7 @@ test("定稿叫醒中控台：有 mods 時輸出只有那一則回報與 baselin
   }
 });
 
-test("watcher 不帶 baseline 啟動：停下紀錄裡沒有的定稿補叫醒一次、只印那一則；同一次停下再重掛不再叫醒；不是定稿的停下不補叫醒；專注與一般模式都一樣", () => {
+test("watcher 不帶 baseline 啟動：停下紀錄裡沒有的定稿補叫醒一次、只印那一則；同一次停下再重掛不再叫醒；不是定稿的停下不補叫醒回報（專注模式下做完的只印一行）；專注與一般模式都一樣", () => {
   for (const mods of [true, false]) {
     for (const line of ["定稿完成（動工）：/repo/.goals/proj-102.md", "定稿完成：/repo/.goals/proj-102.md"]) {
       const env = { WORKTREE_CONSOLE_HOME: consoleHome({ mods }), WORKTREE_CONSOLE_LOG_DIR: fs.mkdtempSync(path.join(tmp, "catchup-log-")), WATCH_TIMEOUT_MS: "300" };
@@ -2664,17 +2664,20 @@ test("watcher 不帶 baseline 啟動：停下紀錄裡沒有的定稿補叫醒�
     const env = { WORKTREE_CONSOLE_HOME: consoleHome({ mods }), WORKTREE_CONSOLE_LOG_DIR: fs.mkdtempSync(path.join(tmp, "catchup-log-")), WATCH_TIMEOUT_MS: "300" };
     for (const mutatePs of [stagger, finalize("做完了，測試全過。")]) {
       const out = run("watch.mjs", ["--takeover"], { dir: fake({ mutatePs }), env });
-      assert.deepEqual([out.lines[0], out.out.includes("###")], ["[watch] timeout", false], out.out);
+      assert.equal(out.out.includes("###"), false, out.out);
+      const body = out.lines.filter((l) => !l.startsWith("baseline: "));
+      if (mods) assert.ok(body.length > 0 && body.every((l) => /^\[.+\] 已完成：/.test(l)), out.out);
+      else assert.deepEqual(body, ["[watch] timeout"], out.out);
     }
   }
 });
 
-test("有 mods 時 watcher 不為題目叫醒中控台：題目停下只寫紀錄；重掛帶相同 baseline 也不輸出重複回報；沒有 mods 照舊整批回報", () => {
+test("有 mods 時 watcher 不為題目叫醒中控台：題目停下只寫紀錄，做完的停下只印一行；重掛帶相同 baseline 也不輸出重複回報；沒有 mods 照舊整批回報", () => {
   const home = consoleHome({ mods: true });
   const env = { WORKTREE_CONSOLE_HOME: home, WATCH_TIMEOUT_MS: "300" };
   const dir = fake({ mutatePs: stagger });
   const out = run("watch.mjs", ["--baseline", allPanes("busy")], { dir, env });
-  assert.equal(out.lines[0], "[watch] timeout", out.out);
+  assert.deepEqual(out.lines.filter((l) => !l.startsWith("baseline: ")), ["[release…#2] 已完成：好了。"], out.out);
   assert.ok(!out.out.includes("###"), out.out);
   for (let i = 0; i < 2; i++) {
     const again = run("watch.mjs", ["--baseline", allPanes("busy")], { dir, env });
@@ -3687,7 +3690,7 @@ test("SKILL.md 瘦身：腳本一覽每個子指令都在 scripts.md，SKILL.md 
   assert.ok(lines.some((l) => l.startsWith("| `node <base>/scripts/involvement.mjs ")));
   assert.ok(lines.some((l) => l.startsWith("| `watch.mjs ")));
   const { documentedSubcommands } = await import("../skills/worktree-console/scripts/console-usage.mjs");
-  const onMain = ["prompt", "board", "archived", "todo", "after-send", "detail", "resolve", "answer", "send", "nickname", "rename", "asks", "qa", "waiting-line", "stage", "review", "reply", "archive", "repo-match", "ask", "ask-tab", "close-check", "close", "focus", "unarchive", "handoff", "open", "start", "move", "misjudge", "await-start", "title", "report", "prune"];
+  const onMain = ["prompt", "board", "archived", "todo", "after-send", "detail", "resolve", "answer", "send", "nickname", "rename", "asks", "qa", "waiting-line", "stage", "review", "reply", "archive", "repo-match", "ask", "ask-tab", "close-check", "close", "focus", "unarchive", "handoff", "open", "start", "move", "misjudge", "await-start", "title", "report", "prune", "intent"];
   assert.deepEqual(documentedSubcommands(skillDir).sort(), onMain.sort());
 });
 

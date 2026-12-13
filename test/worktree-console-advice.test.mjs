@@ -37,54 +37,19 @@ function sessionOf({ kind = "waiting", since = NOW - 4000 } = {}) {
   }
 }
 
-test("橫條建議：預測還在跑顯示「建議產生中…」與已等的秒數，好了下一次輪詢換成「建議：<答案>，<一句理由>」", () => {
-  write([start("p1")]);
-  assert.deepEqual(sessionOf().advice, { state: "pending", text: "建議產生中… 5 秒" });
-  write([start("p1"), done("p1")]);
-  assert.equal(sessionOf().advice.text, "建議：a，改動小，先跑最快");
-  assert.equal(sessionOf().advice.state, "ready");
-});
-
-test("橫條建議：只有不可逆、沒有前例註明原則性；舊預測的範圍與目標、產品行為不再註明", () => {
-  write([start("p1"), done("p1", { principle: "不可逆" })]);
-  const advice = sessionOf().advice;
-  assert.equal(advice.text, "建議：a，改動小，先跑最快（原則性：不可逆或對外動作）");
-  assert.equal(advice.principle, "不可逆或對外動作");
-  write([start("p1"), done("p1", { principle: "產品行為" })]);
-  assert.equal(sessionOf().advice.text, "建議：a，改動小，先跑最快");
-  write([start("p1"), done("p1", { principle: "範圍與目標", precedent: null })]);
-  assert.equal(sessionOf().advice.principle, "沒有前例", "舊標籤又沒有前例時算沒有前例");
-});
-
-test("橫條建議：預測失敗、背景沒回報逾時、🔐 等你授權、⏸ 回覆完畢都不顯示建議行", () => {
-  write([start("p1"), { event: "fail", ref: "p1", at: iso(1), error: "timeout" }]);
-  assert.equal(sessionOf().advice, null);
-  write([start("p1", 600)]);
-  assert.equal(sessionOf({ since: NOW - 600_000 }).advice, null, "超過逾時還沒回報算失敗");
-  write([start("p1"), done("p1")]);
-  assert.equal(sessionOf({ kind: "permission" }).advice, null);
-  assert.equal(sessionOf({ kind: "done" }).advice, null);
-});
-
-test("橫條建議：已被回答用掉的預測、比這次停下早很多的舊預測都不拿來顯示；交棒重貼後照樣顯示原本那份", () => {
-  write([start("p1"), done("p1")], [{ event: "answer", id: "a1", predictionId: "p1", answer: "a" }]);
-  assert.equal(sessionOf().advice, null);
-  write([start("p1", 3600), done("p1")]);
-  assert.equal(sessionOf({ since: NOW - 4000 }).advice, null);
-  write([start("p1", 3600), done("p1"), { event: "repost", ref: "p1", at: iso(3) }]);
-  assert.equal(sessionOf({ since: NOW - 4000 }).advice.text, "建議：a，改動小，先跑最快");
-});
-
-test("橫條建議：沒有 ~/.advisor/ 時不顯示，/focus-show 的完整回報也不放建議", () => {
-  fs.rmSync(advisor, { recursive: true, force: true });
-  assert.equal(sessionOf().advice, null);
-  write([start("p1"), done("p1")]);
-  assert.doesNotMatch(sessionOf().report, /建議：a/);
-});
-
-test("代回倒數已拿掉：建議行不帶 auto，題型開放、一則多題、批改單都只給建議", () => {
-  write([start("p1"), done("p1")], [], { types: { 流程關卡: "open" }, config: { countdownSeconds: 30 } });
-  const advice = sessionOf().advice;
-  assert.equal("auto" in advice, false);
-  assert.doesNotMatch(advice.text, /一則多題|批改單，你看過再回/);
+test("橫條與卡片不再顯示 advisor 建議：預測還在跑、好了、原則性、交棒重貼，focus 的每張卡都不帶 advice，完整回報也不放建議", () => {
+  const cases = [
+    [start("p1")],
+    [start("p1"), done("p1")],
+    [start("p1"), done("p1", { principle: "不可逆" })],
+    [start("p1", 3600), done("p1"), { event: "repost", ref: "p1", at: iso(3) }],
+  ];
+  for (const predictions of cases) {
+    write(predictions);
+    for (const kind of ["waiting", "permission", "done"]) {
+      const card = sessionOf({ kind });
+      assert.equal("advice" in card, false, `${kind}: ${JSON.stringify(card)}`);
+      assert.doesNotMatch(card.report, /建議：a|建議產生中|原則性/);
+    }
+  }
 });

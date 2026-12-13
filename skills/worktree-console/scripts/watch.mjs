@@ -34,6 +34,7 @@ import { delegateStep, verdicts } from "./delegate.mjs";
 import { flushOutbox } from "./review-deliver.mjs";
 import { prNoteStep } from "./pr-note.mjs";
 import { awaitsUser, judgedStatus } from "./waiting-line.mjs";
+import { finalized as finalStop, markNotified, notices, pruneIntents } from "./intents.mjs";
 
 const stopSince = (x) => x.since ?? x.agent?.stateStartedAt ?? null;
 
@@ -41,7 +42,7 @@ const stopSince = (x) => x.since ?? x.agent?.stateStartedAt ?? null;
 const stopEvent = (row, x) => ({ ...stopFields(row, x), since: stopSince(x), scene: gitScene(row.path, row.baseRef), waiting: awaitsUser(judgedStatus(x, readKeepalive())) });
 
 // A finalised interview hands off or asks whether to start, so in focus mode its stop still wakes the console instead of waiting on the band.
-const finalized = (x) => /^\s*定稿完成(（動工）)?[：:]/m.test(x.status.text ?? "");
+const finalized = (x) => finalStop(x.status);
 
 // Started without a baseline: finalised stops the log has not seen were missed while no watcher ran, so they count as changed.
 function unreported(rows, current) {
@@ -225,6 +226,13 @@ for (;;) {
     }
   }
   const focused = modsActive(loadFocus());
+  let notes = [];
+  let touched = {};
+  try {
+    pruneIntents();
+    ({ notes, touched } = notices(data.rows, { focused, keepalive: readKeepalive() }));
+  } catch {}
+  const under = new Map(notes.filter((n) => n.under).map((n) => [n.x, n.line]));
   if (baseline) {
     const changed = [];
     for (const row of data.rows) {
@@ -246,7 +254,7 @@ for (;;) {
       const until = Date.now() + DIGEST_WAIT_MS;
       while (!focused && Date.now() < until && wake.some(({ x }) => stopDigestLines(x).pending)) await new Promise((r) => setTimeout(r, DIGEST_POLL_MS));
       const reports = [
-        ...wake.map(({ row, x }) => reportWithDigest(row, x.status, x)),
+        ...wake.map(({ row, x }) => [...reportWithDigest(row, x.status, x), ...(under.has(x) ? ["", under.get(x)] : [])]),
         ...unanswered.map(({ row, x }) => reportWithDigest(row, x.status, x, { again: true })),
       ];
       if (focused) console.log(reports.map((r) => r.join("\n")).join("\n\n---\n\n"));
@@ -254,10 +262,20 @@ for (;;) {
         const names = nameLines(data.rows);
         console.log([...reportBlock(reports, data.rows), ...(names.length > 0 ? ["", ...names] : [])].join("\n"));
       }
+      const rest = notes.filter((n) => !(n.under && fresh.has(n.x)));
+      if (rest.length > 0) console.log(["", ...rest.map((n) => n.line)].join("\n"));
+      markNotified(notes, touched);
       console.log(`baseline: ${formatBaseline(current)}`);
       process.exit(0);
     }
   }
+  if (notes.length > 0) {
+    console.log(notes.map((n) => n.line).join("\n"));
+    markNotified(notes, touched);
+    console.log(`baseline: ${formatBaseline(current)}`);
+    process.exit(0);
+  }
+  markNotified([], touched);
   baseline = current;
   if (Date.now() - started >= TIMEOUT) {
     console.log("[watch] timeout");

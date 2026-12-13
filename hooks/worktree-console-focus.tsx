@@ -206,7 +206,6 @@ type Session = {
   summary: string
   question: string
   options: string[]
-  advice?: Advice | null
   brief?: Brief | null
   archived: boolean
   pending: boolean
@@ -217,9 +216,6 @@ type Session = {
   branch?: string
   path?: string
 }
-
-// The advisor's prediction for the question, read by `console.mjs focus`: still running, or ready with an answer and a reason.
-type Advice = { state: 'pending' | 'ready'; text: string; answer?: string; reason?: string; principle?: string | null }
 
 // The tab's newest plain-language recap, written in the background after each stop.
 type Brief = { text: string | null; pending: boolean }
@@ -286,15 +282,13 @@ const LATER_WIDTH = 4 + 8 + 3
 // The band header's status cell: glyph, a space, the label padded to 6 cells, two spaces.
 const BAND_STATUS = 10
 
-export function focusBandRows({ cols, maxRows, question, queue, hiddenCount, hasCurrent = true, advice = null, options = [] }: {
+export function focusBandRows({ cols, maxRows, question, queue, hiddenCount, hasCurrent = true }: {
   cols: number
   maxRows: number
   question: string
   queue: { tag: string; isNew: boolean }[]
   hiddenCount: number
   hasCurrent?: boolean
-  advice?: Advice | null
-  options?: string[]
 }) {
   const inner = Math.max(1, cols - 6)
   const nameLimit = Math.max(1, cols < 60 ? cols - 26 : 20)
@@ -322,59 +316,7 @@ export function focusBandRows({ cols, maxRows, question, queue, hiddenCount, has
   const available = Math.max(0, maxRows - margin - separator - header - keys)
   const questionRows = hasCurrent ? Math.min(1, available) : 0
   const questionText = questionRows ? truncateColumns(question.replace(/\s+/g, ' ').trim(), inner) : ''
-  const adviceRows = hasCurrent && advice ? Math.max(0, Math.min(1, available - questionRows)) : 0
-  const adviceParts = adviceRows ? fitParts(adviceSegments(advice!, options), inner) : []
-  return { margin, separator, header, actions, keys, question: questionRows, questionText, advice: adviceRows, adviceParts, queueLabels, keyLines }
-}
-
-type AdvicePart = { role: 'label' | 'answer' | 'option' | 'reason' | 'note' | 'pending'; text: string }
-
-// A bare a／b／c answer carries its option's own words, so the row reads without pressing 9.
-function optionWords(answer: string, options: string[]): string {
-  if (!/^[a-z](?:\s*[、,，]\s*[a-z])*$/i.test(answer)) return ''
-  const words = [...answer.toLowerCase().matchAll(/[a-z]/g)].map(m => options[m[0].charCodeAt(0) - 97]?.split(/[：:]/)[0]?.trim()).filter(Boolean)
-  return words.length ? ` ${words.join('、')}` : ''
-}
-
-function adviceSegments(advice: Advice, options: string[] = []): AdvicePart[] {
-  if (advice.state === 'pending' || !advice.answer) return [{ role: 'pending', text: advice.text }]
-  const answer = advice.answer.replace(/\s+/g, ' ').trim()
-  const words = optionWords(answer, options)
-  const reason = (advice.reason ?? '').replace(/\s+/g, ' ').trim()
-  return [
-    { role: 'label', text: '建議：' },
-    { role: 'answer', text: answer },
-    ...(words ? [{ role: 'option' as const, text: words }] : []),
-    ...(reason ? [{ role: 'reason' as const, text: `，${reason}` }] : []),
-    ...(advice.principle ? [{ role: 'note' as const, text: `（原則性：${advice.principle}）` }] : []),
-  ]
-}
-
-// Fits the parts in `width` columns: the reason gives way first (cut with …), then the option words; the answer and the principle note stay.
-function fitParts(parts: AdvicePart[], width: number): AdvicePart[] {
-  const total = (list: AdvicePart[]) => list.reduce((n, p) => n + columns(p.text), 0)
-  let out = parts
-  for (const role of ['reason', 'option'] as const) {
-    const over = total(out) - width
-    if (over <= 0) return out
-    const part = out.find(p => p.role === role)
-    if (!part) continue
-    const room = columns(part.text) - over
-    out = room >= 3 ? out.map(p => (p === part ? { ...p, text: truncateColumns(p.text, room) } : p)) : out.filter(p => p !== part)
-  }
-  if (total(out) <= width) return out
-  const cut: AdvicePart[] = []
-  let left = width
-  for (const p of out) {
-    if (columns(p.text) <= left) {
-      cut.push(p)
-      left -= columns(p.text)
-      continue
-    }
-    if (left > 0) cut.push({ ...p, text: truncateColumns(p.text, left) })
-    break
-  }
-  return cut
+  return { margin, separator, header, actions, keys, question: questionRows, questionText, queueLabels, keyLines }
 }
 
 type Run = { text: string; color?: string; bold?: boolean }
@@ -475,15 +417,6 @@ function popoverBox($: EngineInterface, e: any, p: Popover, at: { start: number;
     </Box>
   )
 }
-
-const advicePaint = (theme: ConsoleTheme): Record<AdvicePart['role'], { color: string | undefined; bold?: boolean }> => ({
-  label: { color: theme.accent },
-  answer: { color: theme.fg, bold: true },
-  option: { color: theme.fg },
-  reason: { color: theme.muted ?? theme.dim },
-  note: { color: theme.waiting },
-  pending: { color: theme.dim },
-})
 
 // The text centred across `cols` between runs of ─, at least 2 on each side with a space next to the text, the text cut first.
 function ruledLine(text: string, cols: number) {
@@ -1391,14 +1324,12 @@ export const register: Register = on => {
       const num = numberOf(tab, i)
       const reviewing = r.review ?? 0
       const auto = (r.autoReply ?? '').replace(/\s+/g, ' ').trim()
-      const cell = auto ? AUTO_STATUS : reviewing > 0 ? REVIEW_STATUS : statusCell(r.status, animationTick, { primary: r.key === primaryKey(), animated: appearance.motion })
+      const live = statusCell(r.status, animationTick, { primary: r.key === primaryKey(), animated: appearance.motion })
+      const cell = auto ? AUTO_STATUS : r.status === '執行中' ? live : reviewing > 0 ? REVIEW_STATUS : live
       const mark = <Text color={theme.accent} bold={isSel || undefined}>{isSel ? ` ${markGlyph()} ` : '   '}</Text>
       const rail = <Text>{'   '}</Text>
-      // The advisor's suggestion is ready: ✓ 建議, only the ✓ below 46 columns.
-      const ready = r.advice?.state === 'ready'
-      const hintWidth = ready ? (cols >= 46 ? 6 : 1) : 0
       const reviewLabel = reviewing > 0 ? `需審核 ${reviewing} 件` : ''
-      const rightWidth = hintWidth + columns(reviewLabel) + (hintWidth && reviewLabel ? 1 : 0)
+      const rightWidth = columns(reviewLabel)
       // The number, status and its gap left of the 代號, plus 取消封存 and its gap after it on 封存; one blank column before the right end.
       const lead = 13 + (hidden ? 10 : 0)
       const room = head - lead - (rightWidth ? rightWidth + 1 : 0)
@@ -1428,8 +1359,6 @@ export const register: Register = on => {
               </Box>
               {rightWidth > 0 && (
                 <Box key={`right:${r.key}`} flexDirection="row" flexShrink={0}>
-                  {ready && <Box key={`hint:${r.key}`} flexDirection="row" width={hintWidth} flexShrink={0}><Text color={theme.accent}>✓</Text>{cols >= 46 && <Text color={theme.dim}> 建議</Text>}</Box>}
-                  {ready && reviewLabel && <Text> </Text>}
                   {reviewLabel && <Box key={`card-review:${r.key}`} flexShrink={0}><Text color={theme.waiting}>{reviewLabel}</Text></Box>}
                 </Box>
               )}
@@ -1529,8 +1458,7 @@ export const register: Register = on => {
     const cols = e.props.bodyColumns
     const cell = cur && statusCell(cur.status, animationTick, { primary: cur.key === primaryKey(), animated: appearance.motion })
     const others = queue.slice(0, cols < 60 ? 1 : QUEUE_MAX)
-    const budget = focusBandRows({ cols, maxRows: e.props.maxRows, question: cur?.question ?? '', queue, hiddenCount: fullQueue.length - queue.length, hasCurrent: !!cur, advice: cur?.advice ?? null, options: cur?.options ?? [] })
-    const paint = advicePaint(theme)
+    const budget = focusBandRows({ cols, maxRows: e.props.maxRows, question: cur?.question ?? '', queue, hiddenCount: fullQueue.length - queue.length, hasCurrent: !!cur })
     const rail = <Text color={cell ? theme[cell.color] : theme.dim}>│ </Text>
     const label = `── 待回覆 ${cur ? 1 : 0}/${fullQueue.length + (cur ? 1 : 0)} `
     const head = Math.max(1, cols - 4)
@@ -1562,7 +1490,6 @@ export const register: Register = on => {
           ) : <Text color={theme.dim}>{`等 ${focus.waiting?.tag ?? '—'} 回應中…`}</Text>}
         </Box>
         {cur && budget.question > 0 && <Box flexDirection="row" paddingLeft={2} height={budget.question} flexShrink={0} overflow="hidden">{rail}<Box key="question" width={Math.max(1, cols - 6)} flexShrink={0}><Text color={theme.fg} wrap="truncate-end">{budget.questionText}</Text></Box></Box>}
-        {cur && budget.advice > 0 && <Box flexDirection="row" paddingLeft={2} height={budget.advice} flexShrink={0} overflow="hidden">{rail}<Box key="advice" flexDirection="row" width={Math.max(1, cols - 6)} flexShrink={0}>{budget.adviceParts.map(p => <Text key={`advice:${p.role}`} color={paint[p.role].color} bold={paint[p.role].bold}>{p.text}</Text>)}</Box></Box>}
         <Box key="keys" flexDirection="column" height={budget.keys} flexShrink={0}>
           {budget.keyLines.map((items, row) => <Box key={`keys:${row}`} flexDirection="row" paddingLeft={2} height={1} flexShrink={0}>
             {items.map(item => <Box key={`key:${item.index}`} width={item.width} flexShrink={0}>{keyItems[item.index]}</Box>)}

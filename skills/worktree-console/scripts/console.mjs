@@ -61,7 +61,11 @@ import {
   queueRename,
   readConfig,
   STOPPED,
+  readKeepalive,
+  textOptionLabels,
 } from "./lib.mjs";
+import { KINDS, clearIntents, closeVerdict, intentNow, intentOf, readIntents, saidDone, setIntent } from "./intents.mjs";
+import { judgedStatus } from "./waiting-line.mjs";
 import { asksReport } from "./asks.mjs";
 import { qaLines } from "./qa.mjs";
 import { consoleSessionOk, focusOwnerOk, focusPayload, focusPick, focusReplied, focusSkip, holdForDigest, loadFocus, markReported, modsActive, saveFocus, saveTitles, syncFocus, waitLine } from "./focus.mjs";
@@ -147,6 +151,7 @@ const { values, positionals } = parseArgs({
     before: { type: "string" },
     after: { type: "string" },
     prototype: { type: "string" },
+    intent: { type: "boolean", default: false },
   },
 });
 
@@ -468,9 +473,14 @@ function close() {
   const { unpushed } = facts;
   const done = (ok, line, reason = null, extra = []) => {
     logEvent("close", { repo: row?.repo ?? path.basename(main), ticket: label, path: target, ok, reason, output });
+    if (ok) clearIntents(target);
     for (const l of [line, ...extra]) console.log(l);
     process.exit(ok ? 0 : 1);
   };
+  if (values.intent) {
+    const why = intentBlock(row);
+    if (why) done(false, `[${label}] 未關閉：${why}`, why);
+  }
   const first = gone() ? null : closeReasons(target);
   if (first?.reasons.length) done(false, `[${label}] 未關閉：${first.reasons.join("；")}`, first.reasons.join("；"), first.ignored);
   const closed = manager().closeWorktree(target);
@@ -494,6 +504,48 @@ function close() {
     done(true, `[${label}] 已關閉：暫存 worktree 已移除，branch ${temp.branch} 保留${commits > 0 ? `（含 ${commits} 個 commit）` : ""}`);
   }
   done(true, `[${label}] 已關閉：worktree 已移除，branch ${branch} 保留${unpushed > 0 ? `（含 ${unpushed} 個未 push commit）` : ""}`);
+}
+
+// `close --intent`: the user's 「合併並關閉」 still stands and the worktree is still done, merged and quiet.
+function intentBlock(row) {
+  if (!row || !intentOf(readIntents(), row, "close")) return "沒有記下「合併並關閉」";
+  const keepalive = readKeepalive();
+  const x = row.sessions.find((s) => s.agent && !s.archived && saidDone(judgedStatus(s, keepalive)));
+  if (!x) return "沒有 session 停在「已完成」";
+  const verdict = closeVerdict(row, x, keepalive);
+  return verdict.ok ? null : verdict.why;
+}
+
+const INTENT_SAID = { close: "做完並合併後關閉", start: "定稿後直接交棒" };
+
+// What the user told the console about a worktree: close it once done and merged, or hand off once finalised.
+function intent() {
+  const [query, action, which] = positionals;
+  if (!query || !["close", "start", "clear"].includes(action) || (which && (action !== "clear" || !KINDS.includes(which)))) {
+    fail("用法：console.mjs intent <代號> close|start|clear [close|start]");
+  }
+  const { rows } = load({ withStage: false }, { repoOptional: true });
+  const hits = matchSessions(rows, query);
+  const found = [...new Set(hits.map((h) => h.row))];
+  if (found.length === 0) fail(`[${query}] 找不到對應的 worktree`);
+  if (new Set(found.map((r) => r.path)).size > 1) fail(`[${query}] 對應到 ${found.length} 個 worktree，請寫清楚是哪一個`);
+  const row = found[0];
+  if (action === "clear") {
+    const kinds = which ? [which] : KINDS;
+    clearIntents(row.path, kinds);
+    return console.log(`[${row.label}] 已取消：${kinds.map((k) => INTENT_SAID[k]).join("、")}`);
+  }
+  setIntent(row.path, action, row.branch);
+  console.log(`[${row.label}] 記下：${INTENT_SAID[action]}`);
+  const now = intentNow(row, action, readKeepalive());
+  if (!now) return;
+  setIntent(row.path, action, row.branch, { shown: now.shown });
+  console.log(now.line);
+}
+
+// A reply that says 先不動工 takes back the user's 「開工」 for that worktree.
+function forgetStart(row, texts) {
+  if (texts.some((t) => String(t ?? "").includes("先不動工"))) delivered.push(() => clearIntents(row.path, ["start"]));
 }
 
 const TRUST = /trust (the files|this folder)|Do you trust/i;
@@ -765,6 +817,7 @@ async function answerSession(row, session, said) {
     }
   });
   if (questions.length > 1) keys.push({ key: "1" });
+  forgetStart(row, [said, ...picked]);
   const suggestion = recs.some((r) => r >= 0) ? clip(recs.map((r, i) => (r >= 0 ? questions[i].options[r].label : "—")).join("；")) : null;
   const fields = { via: "menu", suggestion, answer: clip(picked.join("；")), offSuggestion: off };
   const gap = Number(process.env.ANSWER_KEY_DELAY_MS || 600);
@@ -898,6 +951,7 @@ async function reply() {
   const { rows } = load({}, { repoOptional: true });
   let item;
   let said;
+  let typed = text;
   if (values.only) {
     // Only this tag's question, or nothing: an answer meant for one session must never land on the band's question.
     const sessions = matchSessions(rows, values.only).map((h) => h.session);
@@ -916,9 +970,13 @@ async function reply() {
       item = syncFocus(rows).current?.item ?? null;
       if (!item) fail("橫條上目前沒有題目：請在開頭寫代號");
     }
-    said = childAnswer(item, item === named[0] ? rest : text);
+    typed = item === named[0] ? rest : text;
+    said = childAnswer(item, typed);
   }
   closeSheetReview(item, said);
+  const letter = /^[a-z]$/i.test(typed.trim()) ? typed.trim().toLowerCase().charCodeAt(0) - 97 : -1;
+  const picked = item.kind === "text" ? textOptionLabels(item.session.status.text ?? "")[letter] ?? null : null;
+  forgetStart(item.row, [said, picked]);
   if (item.kind === "anomaly") return sendRaw(item, said);
   if (item.kind === "text") {
     if (!item.session.handle) fail(`[${item.tag}] 找不到這個 session 的終端機`);
@@ -1011,6 +1069,7 @@ async function handoff() {
   if (task) saveTask(paneOf(handle), task.title, handle);
   const closed = m.closeTab(values.from);
   if (!closed.ok) done(false, `[${label}] 交棒失敗：新分頁已接手，關訪談分頁失敗（${closed.code}）`, `關訪談分頁：${closed.code}`);
+  clearIntents(target, ["start"]);
   done(true, `[${label}] 已交棒執行`);
 }
 
@@ -1437,6 +1496,7 @@ const commands = {
   stage: stageCommand,
   review: reviewEntry,
   "waiting-line": waitingLineCommand,
+  intent,
 };
 const OFFLINE = new Set(["asks", "qa", "report", "focus", "prompt", "prune", "stage", "review"]);
 if (!commands[command]) fail(`未知指令：${command ?? "（未指定）"}\n用法：console.mjs <${Object.keys(commands).join("|")}> ...`);
