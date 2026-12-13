@@ -359,75 +359,24 @@ test('band: the question takes one line, cut with … past the line; the header 
 })
 
 const withAdvice = (advice: any, tag = 'focusui') => ({ ...focusOf(tag, ['logging']), sessions: SESSIONS.map(s => (s.tag === tag ? { ...s, advice } : s)) })
-const READY = { state: 'ready', text: '建議：b，兩邊都改才一致', answer: 'b', reason: '兩邊都改才一致', principle: null }
+const READY = { state: 'ready', text: '建議：b，兩邊都改才一致', answer: 'b', reason: '兩邊都改才一致', principle: '產品行為與 UX' }
 const rowKeys = async (ui: any) => (await ui.drawn()).children.filter((c: any) => typeof c !== 'string').map((c: any) => (c.children ?? []).map((x: any) => x?.props?.key).find((k: any) => k === 'question' || k === 'advice') ?? c.props?.key ?? null)
 
-test('band advice: 建議產生中… under the question while the advisor runs, then 建議：<答案>，<理由> on the next poll; the keys row stays below', async ($, on) => {
-  const w = world(withAdvice({ state: 'pending', text: '建議產生中…' }))
-  const clock = await start($, on, w)
-  const ui = await $.ui.mount({ ...band(120, 20), surface: 'terminal' })
-  expect(textOf(await ui.find({ key: 'advice' }))).toBe('建議產生中…')
-  expect(paintOf(await ui.drawn(), '建議產生中…')?.color).toBe(THEMES.neutral.dim)
-  expect(await rowKeys(ui)).toEqual([null, null, 'question', 'advice', 'keys', null])
-  await ui.unmount()
-  w.focus = withAdvice(READY)
-  await clock.advance(5_000)
-  const ready = await $.ui.mount({ ...band(120, 20), surface: 'terminal' })
-  expect(textOf(await ready.find({ key: 'advice' }))).toBe('建議：b 橫條也改清單，兩邊都改才一致')
-  const root = await ready.drawn()
-  expect(paintOf(root, '建議：')?.color).toBe(THEMES.neutral.accent)
-  expect(paintOf(root, 'b')).toMatchObject({ bold: true })
-  expect(paintOf(root, ' 橫條也改清單')?.bold).toBeFalsy()
-  await ready.unmount()
-})
-
-test('band advice: no row when the prediction failed, for 🔐 or when nothing was predicted; the band keeps its old shape', async ($, on) => {
+test('band: no advisor suggestion row at any width, even when the data still carries one (pending or ready); the keys row comes right under the question', async ($, on) => {
   const w = world(withAdvice(null))
   const clock = await start($, on, w)
-  const ui = await $.ui.mount({ ...band(120, 20), surface: 'terminal' })
-  expect(await ui.find({ key: 'advice' })).toBeUndefined()
-  expect(await rowKeys(ui)).toEqual([null, null, 'question', 'keys', null])
-  await ui.unmount()
-  w.focus = withAdvice(READY, 'perm')
-  w.focus.sessions = w.focus.sessions.map((s: any) => (s.tag === 'perm' ? { ...s, advice: null } : s))
-  w.focus.current = keyOf('perm')
-  await clock.advance(5_000)
-  const perm = await $.ui.mount({ ...band(120, 20), surface: 'terminal' })
-  expect(await perm.find({ key: 'advice' })).toBeUndefined()
-  await perm.unmount()
-})
-
-test('band advice: a principle question says its class in the waiting colour; a long reason is cut first with … and the answer, its option and the class stay', async ($, on) => {
-  const w = world(withAdvice({ ...READY, text: '建議：b，兩邊都改才一致（原則性：產品行為與 UX）', principle: '產品行為與 UX' }))
-  const clock = await start($, on, w)
-  const ui = await $.ui.mount({ ...band(120, 20), surface: 'terminal' })
-  expect(textOf(await ui.find({ key: 'advice' }))).toBe('建議：b 橫條也改清單，兩邊都改才一致（原則性：產品行為與 UX）')
-  expect(paintOf(await ui.drawn(), '（原則性：產品行為與 UX）')?.color).toBe(THEMES.neutral.waiting)
-  await ui.unmount()
-  const reason = '這個理由寫得非常非常長，'.repeat(10)
-  w.focus = withAdvice({ ...READY, text: `建議：b，${reason}`, reason, principle: '不可逆或對外動作' })
-  await clock.advance(5_000)
-  for (const cols of [120, 60]) {
-    const cut = await $.ui.mount({ ...band(cols, 20), surface: 'terminal' })
-    const text = textOf(await cut.find({ key: 'advice' }))
-    expect(text.slice(0, 13)).toBe('建議：b 橫條也改清單，這')
-    expect(text.slice(-15)).toBe('…（原則性：不可逆或對外動作）')
-    expect(columns(text)).toBeLessThanOrEqual(cols - 6)
-    await cut.unmount()
+  for (const advice of [{ state: 'pending', text: '建議產生中…' }, READY, null]) {
+    w.focus = withAdvice(advice)
+    await clock.advance(5_000)
+    for (const cols of [40, 60, 120]) {
+      const ui = await $.ui.mount({ ...band(cols, 20), surface: 'terminal' })
+      expect(await ui.find({ key: 'advice' })).toBeUndefined()
+      expect(await rowKeys(ui)).toEqual([null, null, 'question', 'keys', null])
+      expect(textOf(await ui.drawn())).not.toMatch(/建議：|建議產生中|原則性/)
+      await ui.unmount()
+    }
   }
-  const narrow = await $.ui.mount({ ...band(40, 20), surface: 'terminal' })
-  const tight = textOf(await narrow.find({ key: 'advice' }))
-  expect(tight.slice(0, 4)).toBe('建議：b')
-  expect(columns(tight)).toBeLessThanOrEqual(34)
-  await narrow.unmount()
-  expect(focusBandRows({ cols: 80, maxRows: 4, question: 'q', queue: [], hiddenCount: 0, advice: READY as any }).advice).toBe(0)
-  const exact = focusBandRows({ cols: 29, maxRows: 20, question: 'q', queue: [], hiddenCount: 0, advice: { ...READY, answer: 'b', reason: '一二三四五六七' } as any })
-  expect(exact.adviceParts.map(p => p.text).join('')).toBe('建議：b，一二三四五六七')
-  const longOption = '兩個通知下拉選單底部都加「通知設定」'
-  const roomy = focusBandRows({ cols: 110, maxRows: 20, question: 'q', queue: [], hiddenCount: 0, options: [longOption, '開關'], advice: { ...READY, answer: 'a', reason: '一鍵到設定頁最順手' } as any })
-  expect(roomy.adviceParts.map(p => p.text).join('')).toBe(`建議：a ${longOption}，一鍵到設定頁最順手`)
-  const bare = focusBandRows({ cols: 80, maxRows: 20, question: 'q', queue: [], hiddenCount: 0, advice: { ...READY, answer: '先跑測試', reason: '' } as any })
-  expect(bare.adviceParts.map(p => p.text).join('')).toBe('建議：先跑測試')
+  expect('advice' in focusBandRows({ cols: 80, maxRows: 20, question: 'q', queue: [], hiddenCount: 0 })).toBe(false)
 })
 
 test('band keys: 1–5 switch to that question and print it, 8 (延後處理) sends it behind the queue and prints the next, 9 (顯示問題) prints the one on screen, 0 opens the pane with the keyboard', async ($, on) => {
@@ -942,7 +891,7 @@ test('卡片第二行寬度：branch 與 repo 之間至少 2 格；放得下就�
   }
 })
 
-test('卡片題目寬度＝標題列寬 − 代號前面各欄 − 代號 − 2 格 − 右端（✓ 建議、需審核 N 件與它前面 1 格）；面板越寬題目顯示越長', async ($, on) => {
+test('卡片題目寬度＝標題列寬 − 代號前面各欄 − 代號 − 2 格 − 右端（需審核 N 件與它前面 1 格）；面板越寬題目顯示越長', async ($, on) => {
   const q = '這題很長，'.repeat(30)
   const repos = { perm: { question: q }, focusui: { question: q, review: 3 }, logging: { question: q, advice: { state: 'ready', text: '', answer: 'a', reason: '' } }, 'PROJ-6668': { question: q, review: 12, advice: { state: 'ready', text: '', answer: 'a', reason: '' } } }
   const w = world(withRepos(repos as any))
@@ -956,9 +905,7 @@ test('卡片題目寬度＝標題列寬 − 代號前面各欄 − 代號 − 2 
     for (const r of shown) {
       const h = await headerOf(ui, r.key)
       const tag = (await ui.find({ key: `name:${r.key}` }))!.props.label as string
-      const hint = r.advice ? (cols >= 46 ? 6 : 1) : 0
-      const label = r.review ? cells(`需審核 ${r.review} 件`) : 0
-      const right = hint + label + (hint && label ? 1 : 0)
+      const right = r.review ? cells(`需審核 ${r.review} 件`) : 0
       expect(h.question.props.width).toBe(cols - 4 - 13 - cells(tag) - 2 - (right ? right + 1 : 0))
       expect(h.gap).toBe(right ? 1 : 0)
       ;(seen[r.tag] ??= []).push(h.question.props.width)
@@ -970,8 +917,8 @@ test('卡片題目寬度＝標題列寬 − 代號前面各欄 − 代號 − 2 
   for (const list of Object.values(seen)) for (let i = 1; i < list.length; i++) expect(list[i]!).toBeGreaterThan(list[i - 1]!)
 })
 
-test('待審核卡片：review > 0 的卡片狀態字換成「待審核」（待回答色），第一行右端靠右寫「需審核 N 件」；review 0 的卡片照原狀態、沒有這段；卡片仍是兩行', async ($, on) => {
-  const w = world(withRepos({ focusui: { review: 3 }, tune: { review: 1 } }))
+test('待審核卡片：不在執行中、review > 0 的卡片狀態字換成「待審核」（待回答色），第一行右端靠右寫「需審核 N 件」；執行中的卡寫「✳ 工作中」、右端照舊；review 0 的卡片照原狀態、沒有這段；卡片仍是兩行', async ($, on) => {
+  const w = world(withRepos({ focusui: { review: 2 }, tune: { review: 2 }, 'upgrade#2': { review: 2 }, chart: { review: 2 } }))
   appearanceConfig.set(w, { motion: false })
   await start($, on, w)
   await openPane($)
@@ -979,14 +926,15 @@ test('待審核卡片：review > 0 的卡片狀態字換成「待審核」（待
     const ui = await $.ui.mount({ ...pane(cols), surface: 'terminal' })
     await ui.press({ key: 'tab:all' })
     const root = await ui.drawn()
-    for (const [tag, n] of [['focusui', 3], ['tune', 1]] as const) {
+    for (const [tag, want] of [['focusui', '◈ 待審核'], ['upgrade#2', '◈ 待審核'], ['chart', '◈ 待審核'], ['tune', '✳ 工作中']] as const) {
       const status = findKey(root, `status:${keyOf(tag)}`)
-      expect(textOf(status)).toBe('◈ 待審核')
-      expect([status.children[0].props.color, status.children[1].props.color]).toEqual([THEMES.neutral.waiting, THEMES.neutral.waiting])
+      expect([tag, textOf(status).trim()]).toEqual([tag, want])
+      const color = want === '◈ 待審核' ? THEMES.neutral.waiting : THEMES.neutral.busy
+      expect([status.children[0].props.color, status.children[1].props.color]).toEqual([color, color])
       const h = await headerOf(ui, keyOf(tag))
       expect(h.right.children.at(-1).props.key).toBe(`card-review:${keyOf(tag)}`)
-      expect(textOf(h.right)).toBe(`需審核 ${n} 件`)
-      expect(paintOf(h.right, `需審核 ${n} 件`)?.color).toBe(THEMES.neutral.waiting)
+      expect(textOf(h.right)).toBe('需審核 2 件')
+      expect(paintOf(h.right, '需審核 2 件')?.color).toBe(THEMES.neutral.waiting)
       expect(widthOf(h.left) + 1 + widthOf(h.right)).toBe(cols - 4)
       expect(findKey(root, `card:${keyOf(tag)}`).children).toHaveLength(2)
     }
@@ -994,6 +942,31 @@ test('待審核卡片：review > 0 的卡片狀態字換成「待審核」（待
     expect(findKey(root, `card-review:${keyOf('logging')}`)).toBeUndefined()
     await ui.unmount()
   }
+})
+
+test('執行中＋待審的卡：代回中照舊寫「↻ 代回中」', async ($, on) => {
+  const w = world(withRepos({ tune: { review: 2, autoReply: '先改 API' } }))
+  appearanceConfig.set(w, { motion: false })
+  await start($, on, w)
+  await openPane($)
+  const ui = await $.ui.mount({ ...pane(70), surface: 'terminal' })
+  await ui.press({ key: 'tab:all' })
+  expect(textOf(findKey(await ui.drawn(), `status:${keyOf('tune')}`)).trim()).toBe('↻ 代回中')
+  expect(textOf((await headerOf(ui, keyOf('tune'))).right)).toBe('需審核 2 件')
+  await ui.unmount()
+})
+
+test('執行中＋待審的卡：寫「✳ 工作中」，選中後按 Enter 仍開審核單', async ($, on) => {
+  const r = reviewWorld()
+  r.focus = { ...r.focus, sessions: r.focus.sessions.map((s: Card) => (s.tag === 'ask-aide' ? { ...s, status: '執行中', pending: false } : s)) }
+  const clock = await start($, on, r)
+  await openPane($)
+  const sheetUi = await $.ui.mount({ ...pane(70, 200), surface: 'terminal' })
+  await sheetUi.press({ key: 'tab:all' })
+  expect(textOf(findKey(await sheetUi.drawn(), `status:${keyOf('ask-aide')}`)).trim()).toBe('✳ 工作中')
+  await sheetUi.press({ key: `name:${keyOf('ask-aide')}` })
+  await clock.settle()
+  expect(reviewCalls(r)).toEqual([['data', ...REVIEW_PATH, '--json']])
 })
 
 test('代回中卡片：autoReply 有值的卡片狀態寫「↻ 代回中」（已回覆色），第二行左邊寫「已代回：<答案>」；需審核 N 件照舊；沒有 autoReply 的照原狀態', async ($, on) => {
@@ -1018,7 +991,7 @@ for (const tabKey of ['tab:pending', 'tab:all', 'tab:hidden'] as const) {
     const huge = 'x'.repeat(60)
     const hidden = tabKey === 'tab:hidden'
     const sessions = [
-      card(huge, { repo: 'proj-agents-configuration', archived: hidden, pending: !hidden, advice: { state: 'ready', text: '', answer: 'a', reason: '' } } as any),
+      card(huge, { repo: 'proj-agents-configuration', archived: hidden, pending: !hidden }),
       card('PROJ-6668-very-long-name', { repo: 'sara-v2-frontend', archived: hidden, pending: !hidden, question: '一個相當長的題目要截短才放得進去' }),
     ]
     const w = world({ ...focusOf(hidden ? 'band' : huge, hidden ? [] : ['PROJ-6668-very-long-name']), sessions: [...sessions, ...(hidden ? [card('band')] : [])] })
@@ -1032,7 +1005,7 @@ for (const tabKey of ['tab:pending', 'tab:all', 'tab:hidden'] as const) {
         const h = await headerOf(ui, r.key)
         expect(findKey(await ui.drawn(), `card-head:${r.key}`).props.height).toBe(1)
         const tagText = hidden ? textOf(h.left.children[2]) : (await ui.find({ key: `name:${r.key}` }))!.props.label as string
-        const hint = (r as any).advice ? (cols >= 46 ? 6 : 1) : 0
+        const hint = 0
         // 取消封存 can leave 封存 no room for 8 cells of question and 4 of 代號: the 代號 keeps 4, the question the rest.
         const room = cols - 4 - 23 - (hint ? hint + 1 : 0)
         expect(widthOf(h.left) + (hint ? 1 + widthOf(h.right) : 0)).toBeLessThanOrEqual(cols - 4)
@@ -1054,8 +1027,8 @@ for (const tabKey of ['tab:pending', 'tab:all', 'tab:hidden'] as const) {
   })
 }
 
-test('待回覆卡片深淺：文字中只有代號是前景色粗體（選中時強調色粗體），狀態照原狀態色；題目、branch、repo 都是淡色；不顯示階段；✓ 建議照舊強調色', async ($, on) => {
-  const extra = { perm: { branch: 'feat/12-items', advice: { state: 'ready', text: '', answer: 'a', reason: '照前例' } } }
+test('待回覆卡片深淺：文字中只有代號是前景色粗體（選中時強調色粗體），狀態照原狀態色；題目、branch、repo 都是淡色；不顯示階段', async ($, on) => {
+  const extra = { perm: { branch: 'feat/12-items' } }
   const w = world(withRepos(extra))
   appearanceConfig.set(w, { theme: 'dracula', motion: false })
   await start($, on, w)
@@ -1082,7 +1055,7 @@ test('待回覆卡片深淺：文字中只有代號是前景色粗體（選中�
     const cell = statusCell(r.status, 0, { primary: r.key === keyOf('perm') })
     const statusRuns = [cell.glyph, ` ${cell.label}`]
     for (const x of runs.filter(x => statusRuns.some(t => x.text.startsWith(t)))) expect(x.color).toBe(x.text === cell.glyph ? theme[cell.glyphColor] : theme[cell.color])
-    for (const x of runs.filter(x => !x.bold && x.text !== '✓' && !statusRuns.some(t => x.text.startsWith(t)))) expect([x.text, x.color]).toEqual([x.text, theme.dim])
+    for (const x of runs.filter(x => !x.bold && !statusRuns.some(t => x.text.startsWith(t)))) expect([x.text, x.color]).toEqual([x.text, theme.dim])
     runs.length = 0
     walk(findKey(root, `card-branch:${r.key}`))
     expect(runs.every(x => x.color === theme.dim && !x.bold)).toBe(true)
@@ -1091,8 +1064,6 @@ test('待回覆卡片深淺：文字中只有代號是前景色粗體（選中�
   expect(textOf(root)).not.toMatch(/實作中|規劃中|已推送/)
   expect(textOf(findKey(root, `branch:${keyOf('perm')}`)).trim()).toBe('feat/12-items')
   expect(paintOf(root, 'feat/12-items')?.color).toBe(theme.dim)
-  expect((await ui.find({ type: 'Text', text: '✓' }))?.props.color).toBe(theme.accent)
-  expect((await ui.find({ type: 'Text', text: ' 建議' }))?.props.color).toBe(theme.dim)
   await ui.unmount()
 })
 
@@ -1172,7 +1143,7 @@ for (const cols of [46, 36]) {
   test(`待回覆卡片寬度（${cols} 欄）：每列都不超出面板寬度，代號至少留 1 欄；卡與卡之間空一行、每張仍佔 3 列`, async ($, on) => {
     const huge = 'x'.repeat(60)
     const sessions = [
-      card(huge, { repo: 'proj-agents-configuration', stage: '已推送', summary: '專案檢視介面調整建議與後續', advice: { state: 'ready', text: '', answer: 'a', reason: '' } } as any),
+      card(huge, { repo: 'proj-agents-configuration', stage: '已推送', summary: '專案檢視介面調整建議與後續' }),
       card('短', { repo: 'a', stage: '規劃中', question: '問'.repeat(80) }),
       card('中控台中控台中控台中控台', { repo: '中控台中控台中控台' }),
     ]
@@ -2726,47 +2697,24 @@ const withCards = (extra: Record<string, Partial<Card> & { advice?: any; brief?:
   sessions: SESSIONS.map(s => (extra[s.tag] ? { ...s, ...extra[s.tag] } : s)),
 })
 
-test('卡片 ✓ 建議: a card whose suggestion is ready reads ✓ (accent) 建議 (dim) at the right end of its header, before 需審核 N 件 when it has one, on 待回覆 and 全部 alike; below 46 columns only ✓; the header stays one row', async ($, on) => {
-  const w = world(withCards({ focusui: { advice: READY }, logging: { advice: { state: 'pending', text: '建議產生中… 3 秒' } }, 'PROJ-6668': { advice: null }, perm: { advice: READY, review: 2 } }))
+test('卡片不畫 advisor 建議：資料裡帶著 ready 或 pending 的建議也不畫 ✓ 或「建議」，40、60、120 欄、待回覆與全部都一樣；需審核 N 件照舊', async ($, on) => {
+  const w = world(withCards({ focusui: { advice: READY }, logging: { advice: { state: 'pending', text: '建議產生中… 3 秒' } }, perm: { advice: READY, review: 2 } }))
   await start($, on, w)
   await openPane($)
-  for (const cols of [70, 46]) {
+  for (const cols of [40, 60, 120]) {
     const ui = await $.ui.mount({ ...pane(cols), surface: 'terminal' })
-    const hint = await ui.find({ key: `hint:${keyOf('focusui')}` })
-    expect(textOf(hint)).toBe('✓ 建議')
-    expect(paintOf(hint, '✓')?.color).toBe(THEMES.neutral.accent)
-    expect(paintOf(hint, ' 建議')?.color).toBe(THEMES.neutral.dim)
     for (const tabKey of ['tab:pending', 'tab:all']) {
       await ui.press({ key: tabKey })
-      const right = textOf(findKey(await ui.drawn(), `right:${keyOf('focusui')}`))
-      expect(right).toBe('✓ 建議')
-      expect(right).not.toContain('agent-skills')
-      expect(textOf(findKey(await ui.drawn(), `right:${keyOf('perm')}`))).toBe('✓ 建議 需審核 2 件')
+      for (const tag of ['focusui', 'logging', 'perm']) {
+        expect(await ui.find({ key: `hint:${keyOf(tag)}` })).toBeUndefined()
+        const head = textOf(await ui.find({ key: `card-head:${keyOf(tag)}` }))
+        expect(head).not.toMatch(/✓/)
+        expect(textOf(findKey(await ui.drawn(), `right:${keyOf(tag)}`) ?? '')).not.toMatch(/建議|✓/)
+      }
+      if (cols >= 60) expect(textOf(findKey(await ui.drawn(), `right:${keyOf('perm')}`))).toBe('需審核 2 件')
     }
-    await ui.press({ key: 'tab:pending' })
-    const header = findKey(await ui.drawn(), `card:${keyOf('focusui')}`).children[0]
-    expect(cells(textOf(header))).toBeLessThanOrEqual(cols - 1)
     await ui.unmount()
   }
-  const narrow = await $.ui.mount({ ...pane(40), surface: 'terminal' })
-  expect(textOf(await narrow.find({ key: `hint:${keyOf('focusui')}` }))).toBe('✓')
-  const header = findKey(await narrow.drawn(), `card:${keyOf('focusui')}`).children[0]
-  // The mark and the header row, less the blank cell before the right part.
-  expect(cells(textOf(header))).toBeLessThanOrEqual(40 - 1 - 1)
-  await narrow.unmount()
-})
-
-test('卡片 ✓ 建議: no mark while the suggestion is being written, when it failed (no advice) or for a card with no suggestion; never the answer letter', async ($, on) => {
-  const w = world(withCards({ focusui: { advice: READY }, logging: { advice: { state: 'pending', text: '建議產生中… 3 秒' } }, 'PROJ-6668': { advice: null } }))
-  await start($, on, w)
-  await openPane($)
-  const ui = await $.ui.mount({ ...pane(70), surface: 'terminal' })
-  for (const tag of ['logging', 'PROJ-6668', 'perm']) {
-    expect(await ui.find({ key: `hint:${keyOf(tag)}` })).toBeUndefined()
-    expect(textOf(await ui.find({ key: `card:${keyOf(tag)}` }))).not.toContain('✓')
-  }
-  expect(textOf(await ui.find({ key: `card:${keyOf('focusui')}` }))).not.toMatch(/建議：|✓ 建議 ?b/)
-  await ui.unmount()
 })
 
 test('摘要浮層: d opens the chosen card\'s recap in a popover right under the card, drawn over the cards below without moving them; nothing opens, switches, prints or reaches the conversation; d again closes it', async ($, on) => {

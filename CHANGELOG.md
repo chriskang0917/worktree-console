@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.26.0
+
+- feat: tell the console when a session is done, act on saved close and start intents, drop advisor hints
+
 ## 1.25.4
 
 - docs(skill): trim script internals and stale notes from console prompts

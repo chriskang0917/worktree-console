@@ -42,10 +42,12 @@ node <base>/scripts/watch.mjs [--baseline "<上一輪最後一行 baseline: 後�
 - 整台機器只掛一支（所有 repo 共用）；腳本自己會用 `pgrep` 檢查，印 `[watch] already-running` 時照〈硬需求與啟動〉第 6 步問要不要接手。
 - 每一輪順手做三件不出聲的事（不叫醒中控台、不印任何東西）：中控台自己的 session 停下後送一次 `/remote-control`（每個中控台 session 只送一次，自動交棒換成新的中控台 session 時再送一次）；herdr 模式替純數字的分頁補名稱、把中控台的分頁改成 `console`（見 `naming.md`〈名稱〉）；送出等 session 停下的 `/rename`。
 - 被 watcher 叫醒時，讀它的輸出：
-  - 回報：每則以 `### <emoji> <票號[#n]> <等你回應／等你選擇／等你授權／回覆完畢>` 開頭，空一行後是子 session 原文（引用框內、不截斷；原文裡的 markdown 表格放在引用框外，照樣畫成表格；herdr 模式是你上一則指令之後這一輪說的所有文字）或選單表格；文字題有這次停下的摘要時，最下面接 `── 摘要 ──` 與四層摘要（watcher 等摘要最多 15 秒）；同一輪有幾個 session 變動就有幾則。接著是先前回報過、還停在 💬／🔐 的 session，各自完整重貼一次，標題結尾加「（先前已回報，尚未回覆）」，免得使用者往上捲找。全部之後是 `---` 與一張完整看板；待回覆清單不是空的時，最後再附上。有 mods 時（只有定稿會叫醒）只印定稿那幾則回報，不附看板、待回覆清單與 `待取暱稱：`。除了最後一行 `baseline:`，其餘**整段原樣貼出**，不改寫、不摘要、不合併、不摺疊。然後立刻帶 `baseline:` 後面的內容重掛。
+  - 回報：每則以 `### <emoji> <票號[#n]> <等你回應／等你選擇／等你授權／回覆完畢>` 開頭，空一行後是子 session 原文（引用框內、不截斷；原文裡的 markdown 表格放在引用框外，照樣畫成表格；herdr 模式是你上一則指令之後這一輪說的所有文字）或選單表格；文字題有這次停下的摘要時，最下面接 `── 摘要 ──` 與四層摘要（watcher 等摘要最多 15 秒）；同一輪有幾個 session 變動就有幾則。接著是先前回報過、還停在 💬／🔐 的 session，各自完整重貼一次，標題結尾加「（先前已回報，尚未回覆）」，免得使用者往上捲找。全部之後是 `---` 與一張完整看板；待回覆清單不是空的時，最後再附上。有 mods 時只有定稿會印回報，只印定稿那幾則，不附看板、待回覆清單與 `待取暱稱：`。除了最後一行 `baseline:`，其餘**整段原樣貼出**，不改寫、不摘要、不合併、不摺疊。然後立刻帶 `baseline:` 後面的內容重掛。
   - 待回覆清單：標題 `### 📋 待回覆` 的表格（`狀態｜代號｜問題｜選項｜建議`，收 💬、🔐、⏸）由腳本產生，照原樣貼。選項一律以 a、b、c 標示（數字留給專注橫條切題），使用者照字母回時由 `reply` 轉成子 session 原本的寫法。建議欄只轉述子 session 自己給的建議，沒有就是「—」；中控台不自己補建議，因為使用者要分得出哪些建議來自子 session。選項與建議怎麼截取見 `references/scripts.md`〈待回覆清單〉。
   - `[watch] orca-unreachable`：跑一次 `orca status --json` 回報使用者，**不重掛**，等使用者下次開口時先檢查 orca 再重掛。
   - `[watch] timeout`：直接帶 baseline 重掛，不必告訴使用者。
+  - `[<代號>] 已完成：<一句>`：有 mods 時，別的 session 停在 ⏸ 而且不在等你（最後一行「已完成」，或沒寫結尾行但沒問你），watcher 每個 session 印一行；它照舊在橫條排隊。只原樣貼出、不貼看板，帶 baseline 重掛。
+  - `[<代號>] 已完成且已合併：照你說的關閉`、`[<代號>] 已完成但…：先不關`、定稿回報下的 `[<代號>] 你說過開工：直接交棒`：照〈記下「合併並關閉」與「開工」〉處理。
   - `[<暱稱>] 未移除：…`：使用者關掉暫存 worktree 最後一個分頁，但它有未 commit 改動或有 commit 所以沒自動移除（見 `references/ask.md`），只原樣貼這一行，不當待處理、不貼看板，帶 baseline 重掛。
   - `[票號] 已自動交棒（context N%）`、`[票號] 已自動交棒（快取將到期）`、`[票號] 已交棒（手動）`、`[票號] 自動交棒失敗：…`：子 session 換手的結果（見 `handoff` skill 與 `keepalive.md`〈快取續命〉），只原樣貼這一行，不當待處理、不貼看板，帶 baseline 重掛。`[票號] 續命時沒照指示只回「收到」…` 一行同樣處理。
   - `[試營運] 到期，報告：<路徑>`：試營運到期（`automation.json` 的 `trial.until` 當天或之後、這一期還沒有報告），watcher 已用 advisor 的 `trial-report --final` 產生報告。照中控台 prompt〈中控台〉一段的試營運規則處理（內建版 `<base>/references/prompt.md` 與 repo 的 `templates/prompt.md` 都有寫；自訂版沒寫就只原樣貼這一行），不貼看板，帶 baseline 重掛。開始滿 7 天時 watcher 另寫一份期中報告 `~/.advisor/reports/trial-<到期日>-midterm.md`，不印、不叫醒中控台。沒有 `automation.json`、沒裝 advisor 或產報告失敗時 watcher 什麼都不做。
@@ -53,6 +55,22 @@ node <base>/scripts/watch.mjs [--baseline "<上一輪最後一行 baseline: 後�
   - 收到 watcher 背景工作被停掉的通知（task-notification 狀態 `stopped`，或寫「didn't finish before the previous session ended」，常見於中控台的 Claude Code session 重啟）：不問使用者，直接帶最後一次的 `baseline:` 加 `--takeover` 重掛；手上沒有 baseline 時只加 `--takeover`。
 - 觸發條件：任一 session 進入等待授權、等待回應或回覆完畢，且跟上一輪不同；回覆完畢與文字提問要等子 session 這一輪真的結束（Stop hook 記下結束時間）才算，選單與授權框跳出來就算（細節見 `status-stage.md`）（轉成執行中或閒置不叫醒你，下次回報的看板會反映）。不帶 `--baseline` 掛的第一輪只當基準，但停在「定稿完成（動工）：」或「定稿完成：」、停下紀錄裡還沒有這次停下的 session 會補叫醒一次（watcher 沒在跑時漏掉的定稿），只印那一則回報。使用者直接在 Orca 分頁打字造成的變動一樣會被回報（看的是狀態轉換，不是誰送的）。
 - 中控台自己的每一則回報也要以 `[票號]` 開頭；沒綁票號的用暱稱，沒有暱稱才用 branch 名稱。
+
+## 記下「合併並關閉」與「開工」
+
+使用者對中控台說過的話，中控台換了 session 也要記得，所以一律寫進檔案（中控台設定目錄的 `intents.json`，以 worktree 為單位，換了 branch 或 worktree 不在就失效）：
+
+- 使用者對中控台說某代號「合併並關閉」（含「CI 通過後合併並關閉」）就跑 `intent <代號> close`，再照原本的方式把「合併」轉給子 session。
+- 對還在需求訪談的代號說「開工」「動工」就跑 `intent <代號> start`（「先不動工」「不動」不算）。
+- 說「先不關」就跑 `intent <代號> clear close`；說「先不開工」就跑 `intent <代號> clear start`。
+- 指令是 `node <base>/scripts/console.mjs intent <代號> close|start|clear [close|start]`，輸出逐字轉貼；當下已經符合條件時它會多印下面那一行，照下面處理。代號對到多個 worktree 或找不到時它 exit 1、什麼都不記，照〈指揮〉第 1 步反問。
+
+watcher（或 `intent`）印出這幾行時：
+
+- 看到「照你說的關閉」就跑 `close --path P --intent`（P 是該代號的 worktree，`resolve` 查得到）、不再問；它會重查一次，條件不成立就印 `[<代號>] 未關閉：<原因>`。
+- 看到「你說過開工」就照 handoff.md 交棒、不問「要動工嗎？」。
+- 看到 `[<代號>] 已完成：…` 或「先不關」只原樣貼出、不貼看板，帶 baseline 重掛；之後合併了 watcher 會再叫醒一次。
+- close 被擋下或交棒失敗照原樣貼一次、不重試；意圖會留著，下次停下 watcher 會再判。
 
 ## 待開工的票
 
