@@ -322,45 +322,36 @@ test("小視窗摘要：replyAt 跟卡片停下時間對不上、也沒在產生
 });
 
 const LAYERED = ["在做什麼：改登入頁的表單驗證", "卡在哪：註冊頁共用同一個驗證元件", "做了什麼：改好登入頁，單元測試全過", "要你決定：要不要一起改註冊頁", "建議：另開一張票"].join("\n");
-const DIGEST_MD = [
-  "",
-  "── 摘要 ──",
-  "",
-  "**在做什麼**\u3000\u3000改登入頁的表單驗證  ",
-  "**卡在哪**\u3000\u3000\u3000註冊頁共用同一個驗證元件  ",
-  "**做了什麼**\u3000\u3000改好登入頁，單元測試全過",
-  "",
-  "**▶ 要你決定**\u3000要不要一起改註冊頁，建議：另開一張票",
-];
 const ASK = "登入頁改好了。\n\n要不要也改註冊頁？";
 const askSession = (since, { herdr = true, status = { kind: "waiting", text: ASK }, agent = {} } = {}) => ({ n: null, handle: "term_a", paneKey: "pane-a", since, agent: { state: "done", stateStartedAt: since, ...(herdr ? { herdr: { raw: "done" } } : {}), ...agent }, status });
 const askRow = (s) => ({ path: "/wt/a", repo: "app", label: "PROJ-2", ticket: "PROJ-2", branch: "proj-2", title: "x", stage: "實作中", sessions: [s] });
 const plainView = { current: null, queue: [], wait: null, state: { titles: {} } };
 const reportOf = (home, s) => focusPayload([askRow(s)], plainView, { home }).payload.sessions[0].report;
 const original = (s) => reportLines(askRow(s), s.status, s).join("\n");
+const twoParts = (s, ask, advice) => [reportLines(askRow(s), s.status, s)[0].replace(/^#+\s*/, ""), "", "`問題`  ", ask, "", "`建議`  ", advice].join("\n");
 function saveRecap(home, text, extra = {}) {
   fs.mkdirSync(path.join(home, "summaries"), { recursive: true });
   fs.writeFileSync(summaryFile(home, "term_a"), JSON.stringify({ text, since: T0 + 9_500, replyAt: T0 + 9_000, sessionId: "s", ...extra }));
 }
 
-test("回報附摘要：/focus-show 印的回報上面是原文（跟原本一字不差），最下面接「── 摘要 ──」與四層，標籤粗體、▶ 要你決定前空一行、建議接在同一行", () => {
+test("回報附摘要：有「要你決定」時 /focus-show 只印一般字級標題行與 `問題`／`建議` 兩段，不附原文；還沒有摘要時跟原本一樣", () => {
   const home = freshHome();
   const s = askSession(T0 + 9_000);
-  const before = original(s);
-  assert.equal(reportOf(home, s), before, "還沒有摘要時跟原本一樣");
+  assert.equal(reportOf(home, s), original(s), "還沒有摘要時跟原本一樣");
   saveRecap(home, LAYERED);
   const report = reportOf(home, s);
-  assert.ok(report.startsWith(`${before}\n`), report);
-  assert.deepEqual(report.slice(before.length + 1).split("\n"), DIGEST_MD);
+  assert.equal(report, twoParts(s, "要不要一起改註冊頁", "另開一張票"));
+  assert.doesNotMatch(report, /^#/);
+  assert.ok(!report.includes("登入頁改好了"), "不附原文");
 });
 
-test("回報附摘要：沒有卡住就省略「卡在哪」；不用回答時第四層是「下一步」，不加 ▶ 也不空行；舊標籤（前提、問題、解法、建議）照新標籤印", () => {
+test("回報附摘要：不用回答時第四層是「下一步」，照舊印原文接摘要，沒有卡住就省略「卡在哪」、不加 ▶ 也不空行；舊標籤（前提、問題、解法、建議）照新標籤讀出要你決定", () => {
   const home = freshHome();
   const s = askSession(T0 + 9_000);
   saveRecap(home, "在做什麼：改登入頁\n卡在哪：無\n做了什麼：改好了\n下一步：接著改註冊頁");
   assert.deepEqual(reportOf(home, s).slice(original(s).length + 1).split("\n"), ["", "── 摘要 ──", "", "**在做什麼**\u3000\u3000改登入頁  ", "**做了什麼**\u3000\u3000改好了  ", "**下一步**\u3000\u3000\u3000接著改註冊頁"]);
   saveRecap(home, "前提：改登入頁\n問題：註冊頁共用元件\n解法：改好了\n建議：要你決定：要不要改註冊頁");
-  assert.deepEqual(reportOf(home, s).slice(original(s).length + 1).split("\n").slice(3), ["**在做什麼**\u3000\u3000改登入頁  ", "**卡在哪**\u3000\u3000\u3000註冊頁共用元件  ", "**做了什麼**\u3000\u3000改好了", "", "**▶ 要你決定**\u3000要不要改註冊頁"]);
+  assert.equal(reportOf(home, s), twoParts(s, "要不要改註冊頁", "子 session 沒給建議"));
 });
 
 test("回報附摘要：replyAt 對不上這次停下（舊摘要）、這次的摘要還在產生、摘要沒有標籤或是空的，回報都跟原本一模一樣，不顯示錯誤", () => {
@@ -418,14 +409,14 @@ test("橫條換題等摘要：這次的摘要還在產生時，換上橫條 15 �
   }
 });
 
-test("假模型端到端：子 session 停下、背景用 WORKTREE_CONSOLE_SUMMARY_CMD 寫出四層摘要後，這次停下的回報最下面接摘要；摘要逾時或沒有輸出時回報跟原本一模一樣", async () => {
+test("假模型端到端：子 session 停下、背景用 WORKTREE_CONSOLE_SUMMARY_CMD 寫出四層摘要後，這次停下的回報印成 `問題`／`建議` 兩段；摘要逾時或沒有輸出時回報跟原本一模一樣", async () => {
   const home = freshHome();
   const transcript = path.join(home, "t.jsonl");
   const child = (since) => ({ ...askSession(since), handle: "term_child" });
   const stopped = child(T0 + 9_000);
   await stopTurn(home, transcript, askedTurn, ASKED, fakeModel(home, { out: JSON.stringify({ ...OK_JSON, result: LAYERED }) }));
   assert.equal(JSON.parse(savedSummary(home)).replyAt, T0 + 9_000);
-  assert.deepEqual(reportOf(home, stopped).slice(original(stopped).length + 1).split("\n"), DIGEST_MD);
+  assert.equal(reportOf(home, stopped), twoParts(stopped, "要不要一起改註冊頁", "另開一張票"));
   const later = [...askedTurn, ["user", "改註冊頁", T0 + 60_000], ["assistant", ASKED, T0 + 70_000]];
   const next = child(T0 + 70_000);
   for (const [extra, out] of [[{ WORKTREE_CONSOLE_SUMMARY_TIMEOUT_MS: "300" }, { sleep: 3 }], [{}, { out: "" }]]) {

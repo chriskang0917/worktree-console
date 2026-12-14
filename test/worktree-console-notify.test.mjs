@@ -156,7 +156,7 @@ test("重現：專注模式下做完的 session 叫醒中控台並印一行，`c
   const a = worktree("repro");
   const w = world([{ cwd: a.dir, entries: DONE("登入頁改好了，測試都過。") }], { mods: true });
   const res = w.watch();
-  assert.deepEqual(res.body, [`[${a.tag}] 已完成：登入頁改好了，測試都過。`], res.out);
+  assert.deepEqual(res.body, [`✅ \`${a.tag}\` 已完成：登入頁改好了，測試都過。`], res.out);
   const band = JSON.parse(w.run(["focus"]).out);
   assert.ok(band.sessions.length > 0);
   for (const s of band.sessions) assert.equal("advice" in s, false, `${s.tag} 還帶 advice`);
@@ -180,9 +180,9 @@ test("專注模式：同一輪兩個做完的各一行；不印看板、待回�
   );
   assert.equal(w.run(["archive", "--repo", app(), d.tag]).code, 0);
   const res = w.watch();
-  assert.deepEqual(res.body.slice(0, 2), [`[${a.tag}] 已完成：第一件做完。`, `[${b.tag}] 已完成：README 補好了。`]);
+  assert.deepEqual(res.body.slice(0, 2), [`✅ \`${a.tag}\` 已完成：第一件做完。`, `✅ \`${b.tag}\` 已完成：README 補好了。`]);
   assert.equal(res.body.length, 3, res.out);
-  assert.match(res.body[2], new RegExp(`^\\[${e.tag}\\] 已完成：很長的一句話.*…$`));
+  assert.match(res.body[2], new RegExp(`^✅ \`${e.tag}\` 已完成：很長的一句話.*…$`));
   assert.ok(Array.from(res.body[2].split("：")[1]).length <= 30, "60 欄內截短");
   assert.doesNotMatch(res.out, noise);
   const band = JSON.parse(w.run(["focus"]).out);
@@ -194,7 +194,7 @@ test("已通知紀錄：同一次停下只印一次（帶 baseline、不帶 base
   const a = worktree("once");
   const w = world([{ cwd: a.dir, entries: DONE("做完一次。", 3) }], { mods: true });
   const first = w.watch();
-  assert.deepEqual(first.body, [`[${a.tag}] 已完成：做完一次。`]);
+  assert.deepEqual(first.body, [`✅ \`${a.tag}\` 已完成：做完一次。`]);
   for (const args of [["--baseline", first.baseline], [], ["--takeover"], ["--baseline", first.baseline]]) {
     const again = w.watch(args);
     assert.deepEqual(again.body, ["[watch] timeout"], `${args.join(" ")}: ${again.out}`);
@@ -202,7 +202,7 @@ test("已通知紀錄：同一次停下只印一次（帶 baseline、不帶 base
   assert.ok(fs.existsSync(path.join(w.home, "notified.json")));
   assert.equal(fs.existsSync(path.join(w.home, "intents.json")), false, "已通知紀錄不和意圖同檔");
   w.transcript(0, [...DONE("做完一次。", 3), user("再做", 4), said("第二次也做完。\n\n已完成", 5)]);
-  assert.deepEqual(w.watch(["--baseline", first.baseline]).body, [`[${a.tag}] 已完成：第二次也做完。`]);
+  assert.deepEqual(w.watch(["--baseline", first.baseline]).body, [`✅ \`${a.tag}\` 已完成：第二次也做完。`]);
 });
 
 test("專注模式：在等你的停下（💬、選單、🔐、⏸ 等你：）照舊不叫醒、照舊進橫條排隊；定稿完成照舊叫醒並印回報", () => {
@@ -336,7 +336,7 @@ test("合併並關閉：已合併（要先 fetch 才看得到）、乾淨、同 
     intendThenStop(w, a.tag, "close", 0, DONE("合併好了。"));
     const res = w.watch();
     assert.deepEqual(closeLines(res), [`[${a.tag}] 已完成且已合併：照你說的關閉`], res.out);
-    assert.ok(!res.body.some((l) => l.startsWith(`[${a.tag}] 已完成：`)), "改印這一行、不另印已完成");
+    assert.ok(!res.body.some((l) => l.startsWith(`✅ \`${a.tag}\` 已完成：`)), "改印這一行、不另印已完成");
     assert.deepEqual(closeLines(w.watch(["--baseline", res.baseline])), [], "只印一次");
   }
 });
@@ -516,7 +516,7 @@ test("intents.json、notified.json 壞掉時不當成有意圖、watcher 不崩�
   fs.writeFileSync(path.join(w.home, "notified.json"), "[1,2");
   const res = w.watch();
   assert.equal(res.code, 0, res.err);
-  assert.deepEqual(res.body, [`[${a.tag}] 已完成：合併好了。`]);
+  assert.deepEqual(res.body, [`✅ \`${a.tag}\` 已完成：合併好了。`]);
   assert.deepEqual(closeLines(res), []);
 
   const h = worktree("hang", { merged: true });
@@ -537,6 +537,6 @@ test("真實紀錄回放：12-13 audit 04:42 回「已完成」的那次停下�
   const w = world([{ cwd: a.dir, entries }], { mods: true });
   const res = w.watch();
   assert.equal(res.body.length, 1, res.out);
-  assert.match(res.body[0], /^\[[^\]]+\] 已完成：.+/);
+  assert.match(res.body[0], /^✅ `[^`]+` 已完成：.+/);
   assert.doesNotMatch(res.body[0], /已完成：已完成/);
 });
