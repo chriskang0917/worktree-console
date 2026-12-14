@@ -3,7 +3,7 @@ import path from "node:path";
 import { LABELS, batchSheet, readNames, textStop, textOptionLabels, consoleHome, fillTitle, firstInstruction, lastActivity, needsYou, pendingItems, recycledMark, reportLines, sessionCaption, sessionTag, sessionTranscript } from "./lib.mjs";
 import { isConsoleSession } from "./log.mjs";
 import { readSummary, stopDigest } from "./summary.mjs";
-import { digestLayers, digestMarkdown } from "../../../hooks/digest.mjs";
+import { decideSections, digestLayers, digestMarkdown, parseTopics, topicSections, unquoted } from "../../../hooks/digest.mjs";
 import { verdicts } from "./delegate.mjs";
 import { autoReplyOf, readDelegated } from "./auto-reply.mjs";
 import { sheetLines, sheetProblems, stateOf, tagOf, worktreeOf } from "./review.mjs";
@@ -107,7 +107,7 @@ function order(entries, state) {
   });
 }
 
-// Picks the one question on screen: the session just answered gets up to 60 s to stop again before the queue moves on.
+// Picks the one question on screen: the session just answered gets up to 60 s to stop again, but only while no other question waits.
 // `busy` holds sessions now working: one whose question left the screen that way was answered in its own tab, and gets the same wait.
 export function focusStep(prev, entries, now = Date.now(), busy = []) {
   const live = new Set(entries.map((e) => e.key));
@@ -131,7 +131,8 @@ export function focusStep(prev, entries, now = Date.now(), busy = []) {
   if (resumed) wait = { paneKey: resumed.paneKey, handle: resumed.handle ?? null, tag: resumed.tag ?? null, until: now + FOCUS_WAIT_MS };
   let current = null;
   if (wait) {
-    current = open.find((e) => sameSession(wait, e)) ?? null;
+    const others = open.filter((e) => !sameSession(wait, e));
+    current = others.find((e) => e.key === state.current) ?? others[0] ?? open[0] ?? null;
     if (current) wait = null;
   } else current = open.find((e) => e.key === state.current) ?? open[0] ?? null;
   const key = current?.key ?? null;
@@ -155,6 +156,7 @@ export function focusReplied(prev, entries, sessions, now = Date.now()) {
   });
   if (done.length === 0 && !sessions.length) return prev;
   const target = done.find((e) => e.key === prev.current) ?? done.at(-1) ?? null;
+  const kept = entries.some((e) => e.key === prev.current) && !done.some((e) => e.key === prev.current) ? prev.current : null;
   const wanted = target ?? sessions.at(-1);
   const person = (s, by) => ({ paneKey: s.paneKey ?? null, handle: s.handle ?? null, at: sentAt(by) });
   const returned = (s) => entries.some((e) => sameSession(s, e) && prev.back?.[e.key] && !done.includes(e));
@@ -163,7 +165,7 @@ export function focusReplied(prev, entries, sessions, now = Date.now()) {
     ...prev,
     answered: [...new Set([...(prev.answered ?? []), ...done.map((e) => e.key)])],
     replied: [...(prev.replied ?? []).filter((s) => !who.some((w) => sameSession(w, s))), ...who].slice(-REPLIED_MAX),
-    current: null,
+    current: kept,
     wait: wanted ? { paneKey: wanted.paneKey ?? null, handle: wanted.handle ?? null, tag: wanted.tag ?? null, until: now + FOCUS_WAIT_MS, sentAt } : null,
   };
 }
@@ -207,9 +209,9 @@ export function syncFocus(rows, { now = Date.now(), change = null, heartbeat = f
 }
 
 // Any failure here keeps every question on the band, so a judging bug never hides one.
-function onBand(entries, rows, now) {
+export function onBand(entries, rows, now, judge = verdicts) {
   try {
-    const off = new Set(verdicts(rows, { now }).filter((v) => !v.verdict.band).map((v) => v.item.session));
+    const off = new Set(judge(rows, { now }).filter((v) => !v.verdict.band).map((v) => v.item.session));
     return entries.filter((e) => !off.has(e.item.session));
   } catch {
     return entries;
@@ -270,6 +272,24 @@ export function reportWithDigest(row, status, session, { again = false, home = c
   return [...reportLines(row, status, session, { again }), ...reviewAppendix(row, status), ...stopDigestLines(session, { home, now }).lines];
 }
 
+// Two or more questions are lifted from the reply, one from the recap's 要你決定 layer; anything not lifted whole and word for word prints as before.
+export function focusReport(row, status, session, { home = consoleHome(), now = Date.now() } = {}) {
+  const full = () => reportWithDigest(row, status, session, { home, now });
+  if (!session || !textStop(status, session)) return full();
+  const head = reportLines(row, status, session)[0].replace(/^#+\s*/, "");
+  const parsed = parseTopics(status.text);
+  let lines = null;
+  if (parsed.count >= 2) {
+    const two = parsed.topics ? topicSections(parsed) : null;
+    lines = two && unquoted(two, status.text).length === 0 ? two : null;
+  } else {
+    const { text } = stopDigest(home, session, now);
+    const two = decideSections(digestLayers(text));
+    lines = two && unquoted(two, text).length === 0 ? two : null;
+  }
+  return lines ? [head, "", ...lines, ...reviewAppendix(row, status)] : full();
+}
+
 // A define-goal or lean dev-flow batch sheet, and dev-flow's full path stopping with the prototype open, carry the worktree's review sheet:
 // the user reviews both at the one stop.
 export function reviewAppendix(row, status) {
@@ -320,7 +340,7 @@ export function focusPayload(rows, view, { now = Date.now(), home = consoleHome(
         session,
         item ? (item.entries.length > 1 ? item.entries.map((x) => x.question).join(" / ") : item.entries[0].question) : status.kind === "idle" ? "（閒置）" : lastActivity(status),
       );
-      const report = needsYou(status.kind) ? reportWithDigest(row, status, session, { home, now }) : plainReport(tag, status);
+      const report = needsYou(status.kind) ? focusReport(row, status, session, { home, now }) : plainReport(tag, status);
       const key = keyOf.get(session) ?? session.paneKey;
       return {
         key,

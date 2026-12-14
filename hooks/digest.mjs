@@ -79,3 +79,158 @@ export function digestMarkdown(layers) {
   }
   return out.map((l, i, all) => (l && all[i + 1] ? `${l}  ` : l));
 }
+
+// A question as the console prints it in its turn: `問題` and `建議` only, every line lifted word for word from the source.
+export const ASK_LABEL = "`問題`";
+export const ADVICE_LABEL = "`建議`";
+export const NO_ADVICE = "子 session 沒給建議";
+const SETTLED = "已決定";
+const WHOLE = "整張單";
+const HEAD = /^(?:第\s*(\d+)\s*題|待決定\s*(\d+))\s*(?:（[^）]*）)?\s*[：:]\s*(.*)$/;
+// `a.`, `a)`, `a：`, `a（建議）`, or a list item's `a` right before Chinese text.
+const OPTION = /^(?:[-*+]\s+)?([a-hA-H])(?:\s*(（建議）)\s*[.)、．：:]?|\s*[.)、．：:]|\s+(?=[^\x00-\x7F]))\s*\S/;
+const ADVICE = /^(?:[-*+]\s+)?建議\s*(?:[：:]\s*)?(?:選\s*)?([a-hA-H])(?![a-zA-Z])\s*[，,。、：:]?\s*(.*)$/;
+const RULER = /^(?:[─━—-]\s*){3,}$/;
+// Bold marks go, but not inside `code`, where ** is part of the text.
+const unbold = (text) => String(text ?? "").split(/(`[^`\n]*`)/).map((p, i) => (i % 2 ? p : p.replace(/\*\*/g, ""))).join("");
+const plainOf = (line) => unbold(line).trim();
+
+// Lines outside fenced code and quote boxes, bold marks dropped.
+function sourceLines(text) {
+  const out = [];
+  let fenced = false;
+  for (const line of String(text ?? "").replace(/\r\n?/g, "\n").split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    else if (!fenced && !/^\s*>/.test(line)) out.push(line);
+  }
+  return out;
+}
+
+// How many 「第 N 題」 and 「待決定 N」 headings the source has.
+export function headingCount(text) {
+  return sourceLines(text).filter((l) => HEAD.test(plainOf(l))).length;
+}
+
+// One topic's lines from its heading to the next: background, options (with their indented lines) and the 建議 line.
+function topicOf(label, question, part) {
+  const topic = { label, question, background: [], options: [], pick: null, reason: "" };
+  for (const raw of part) {
+    const line = plainOf(raw);
+    if (!line || RULER.test(line)) continue;
+    const advice = line.match(ADVICE);
+    if (advice) {
+      topic.pick ??= advice[1].toLowerCase();
+      topic.reason ||= advice[2].trim();
+      continue;
+    }
+    const option = line.match(OPTION);
+    if (option) {
+      topic.options.push({ code: option[1].toLowerCase(), lines: [line.replace(/^[-*+]\s+/, "")] });
+      if (option[2]) topic.marked ??= option[1].toLowerCase();
+      continue;
+    }
+    if (topic.options.length && /^\s/.test(raw)) topic.options.at(-1).lines.push(line);
+    else if (!topic.options.length && !topic.pick) topic.background.push(line);
+  }
+  topic.pick ??= topic.marked ?? null;
+  return topic;
+}
+
+// Every topic of a stop with two or more headings, or why it cannot be printed in two sections.
+export function parseTopics(text) {
+  const lines = sourceLines(text);
+  const heads = lines.flatMap((l, i) => {
+    const m = plainOf(l).match(HEAD);
+    return m ? [{ at: i, label: m[1] ? `第 ${m[1]} 題` : `待決定 ${m[2]}`, sheet: !!m[2], question: m[3].trim() }] : [];
+  });
+  const count = heads.length;
+  if (count < 2) return { count, topics: null, settled: [], why: "不到兩題" };
+  const container = heads.find((h) => !h.sheet && /批改單/.test(h.question) && heads.some((x) => x.sheet));
+  const settled = [];
+  const topics = [];
+  heads.forEach((h, k) => {
+    let part = lines.slice(h.at + 1, heads[k + 1]?.at ?? lines.length);
+    if (h === container) {
+      const at = part.findIndex((l) => plainOf(l) === SETTLED);
+      if (at >= 0) {
+        for (const raw of part.slice(at + 1)) {
+          const line = plainOf(raw);
+          if (!line) continue;
+          if (/^\d+[.)、]/.test(line)) settled.push(line);
+          else if (/^\s/.test(raw) && settled.length && !RULER.test(line)) settled.push(`  ${line}`);
+          else break;
+        }
+      }
+      return;
+    }
+    const whole = part.findIndex((l) => plainOf(l).startsWith(WHOLE));
+    if (whole >= 0 && h.sheet) {
+      const tail = part.slice(whole);
+      part = part.slice(0, whole);
+      if (container) {
+        const t = topicOf(WHOLE, "", tail.slice(1));
+        t.background = [];
+        topics.push({ ...topicOf(h.label, h.question, part), _after: t });
+        return;
+      }
+    }
+    topics.push(topicOf(h.label, h.question, part));
+  });
+  const flat = topics.flatMap(({ _after, ...t }) => (_after ? [t, _after] : [t]));
+  const why = (() => {
+    if (flat.length !== count) return `印出 ${flat.length} 題，原文 ${count} 個標題`;
+    for (const t of flat) {
+      if (t.label !== WHOLE && !t.question) return `${t.label} 讀不出題目`;
+      if (t.options.length < 2) return `${t.label} 選項不到兩個`;
+      if (!t.pick) return `${t.label} 沒有建議`;
+      if (!t.options.some((o) => o.code === t.pick)) return `${t.label} 建議的 ${t.pick} 不在選項裡`;
+    }
+    return null;
+  })();
+  return { count, topics: why ? null : flat, settled, why };
+}
+
+// Hard line breaks between lines, as in the recap, so Markdown keeps each on its own row.
+const broken = (lines) => lines.map((l, i, all) => (l && all[i + 1] && !/^\s*$/.test(all[i + 1]) ? `${l}  ` : l));
+
+export function topicSections(parsed) {
+  const ask = [ASK_LABEL];
+  if (parsed.settled.length) ask.push(SETTLED, ...parsed.settled);
+  for (const t of parsed.topics) {
+    if (ask.length > 1) ask.push("");
+    ask.push(t.label === WHOLE ? WHOLE : `${t.label}：${t.question}`, ...t.background);
+    for (const o of t.options) ask.push(`- ${o.lines[0]}`, ...o.lines.slice(1).map((l) => `  ${l}`));
+  }
+  const advice = [ADVICE_LABEL, ...parsed.topics.map((t) => `${t.label} ${t.pick}${t.reason ? `：${t.reason}` : ""}`)];
+  return broken([...ask, "", ...advice]);
+}
+
+// A single question from the recap's 要你決定 layer: before 建議： is the question, after it the advice.
+export function decideSections(layers) {
+  const decide = layers?.find((l) => l.key === "decide");
+  if (!decide?.lines.length) return null;
+  const ask = [];
+  const advice = [];
+  for (const line of decide.lines) {
+    const at = line.indexOf("建議：");
+    const q = (at < 0 ? line : line.slice(0, at)).replace(/[，,]\s*$/, "").trim();
+    if (q) ask.push(q);
+    if (at >= 0 && line.slice(at + 3).trim()) advice.push(line.slice(at + 3).trim());
+  }
+  if (!ask.length) return null;
+  return broken([ASK_LABEL, ...ask, "", ADVICE_LABEL, ...(advice.length ? advice : [NO_ADVICE])]);
+}
+
+const FIXED = new Set([ASK_LABEL, ADVICE_LABEL, SETTLED, WHOLE, NO_ADVICE]);
+const ADVICE_HEAD = /^(?:第 \d+ 題|待決定 \d+|整張單) [a-h](?:：|$)/;
+
+// The printed lines not found word for word in the source once bold, list marks, line breaks and fixed labels are set aside.
+export function unquoted(lines, source) {
+  const plain = unbold(source);
+  return lines.filter((raw) => {
+    const line = unbold(raw.replace(/\s+$/, "")).trim();
+    if (!line || FIXED.has(line)) return false;
+    const body = line.replace(/^[-*+]\s+/, "").replace(ADVICE_HEAD, "");
+    return body !== "" && !plain.includes(body);
+  });
+}

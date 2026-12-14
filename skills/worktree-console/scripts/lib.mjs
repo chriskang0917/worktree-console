@@ -1715,10 +1715,10 @@ function pendingEntry(tag, status, agent) {
   return textEntry(tag, status.text);
 }
 
-// A turn that ended without a question still waits on you, whatever the stage.
+// A turn that ended without a question still waits on you, whatever the stage; one ending in 「等你：…」 does even where stages are not read.
 function awaitsYou(row, session) {
   const kind = session.status.kind;
-  return kind === "anomaly" || kind === "waiting" || kind === "permission" || (kind === "done" && !!row.stage);
+  return kind === "anomaly" || kind === "waiting" || kind === "permission" || (kind === "done" && (!!row.stage || endingOf(session.status.text)?.wait === true));
 }
 
 // Fields of a stop event: what the session waits on (permission: tool and first 80 chars) and its own suggestion.

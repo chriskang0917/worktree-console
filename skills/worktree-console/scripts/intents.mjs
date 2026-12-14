@@ -145,7 +145,7 @@ export function doneSentence(text) {
 
 export function doneLine(tag, text) {
   const said = doneSentence(text);
-  return said ? `[${tag}] 已完成：${said}` : `[${tag}] 已完成`;
+  return said ? `✅ \`${tag}\` 已完成：${said}` : `✅ \`${tag}\` 已完成`;
 }
 
 // The line `intent` prints when the stop the intent is about already happened, with the notice key it stands for.

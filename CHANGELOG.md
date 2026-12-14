@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.26.1
+
+- fix: put stopped questions on the console band within 20 s and print them as question and advice
+
 ## 1.26.0
 
 - feat: tell the console when a session is done, act on saved close and start intents, drop advisor hints

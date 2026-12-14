@@ -422,6 +422,21 @@ test('a new question elsewhere: the band keeps its question, the queue grows wit
   expect(w.toasts).toHaveLength(1)
 })
 
+test('a session answered while another question took the band stops again: the band keeps its question, the session queues first with ✨ and a 進排隊 toast', async ($, on) => {
+  const w = world(focusOf('focusui', ['perm']))
+  const clock = await start($, on, w)
+  w.shown.length = 0
+  w.focus = focusOf('focusui', ['logging', 'perm'])
+  w.focus.queue[0].isNew = true
+  await clock.advance(5_000)
+  expect(w.toasts).toEqual(['logging 進排隊：照建議在真實中控台驗過了嗎？'])
+  expect(w.shown).toEqual([])
+  const ui = await $.ui.mount({ ...band(), surface: 'terminal' })
+  expect((await ui.find({ key: 'band-name' }))?.text).toBe('focusui')
+  expect(await labels(ui)).toContain('1: logging ✨')
+  await ui.unmount()
+})
+
 test('the question on screen changing by itself is printed once through /focus-show, never through the model', async ($, on) => {
   const w = world({ ...focusOf('perm', ['focusui']), announce: 'perm' })
   const clock = await start($, on, w)

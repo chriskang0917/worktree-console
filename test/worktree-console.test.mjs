@@ -2417,25 +2417,21 @@ test("專注佇列：先停先出、🔐 插最前；目前這題不被後來的
   assert.deepEqual([sticky.current.key, sticky.queue.map((e) => e.key)], ["a", ["d", "b"]]);
 });
 
-test("專注佇列：回完一題先等同一個 session 最多 60 秒；期間它再停下就端它的新題目，其他 session 的 🔐 不插隊；超過 60 秒才換下一題", () => {
+test("專注佇列：回完一題時排隊有別題就立刻換上排隊第一題；新停下的 🔐 不搶畫面；剛回的 session 再停下排在排隊第 1 位", () => {
   const a = entry("a@1", "waiting", 1, { paneKey: "a", tag: "a" });
   const b = entry("b@2", "done", 2, { paneKey: "b" });
   const t0 = 1_000;
   let view = focusStep(emptyFocus(), [a, b], t0);
   assert.equal(view.current.key, "a@1");
-  let state = focusReplied(view.state, [a, b], [{ paneKey: "a", tag: "a" }], t0);
+  const state = focusReplied(view.state, [a, b], [{ paneKey: "a", tag: "a" }], t0);
   view = focusStep(state, [a, b], t0 + 1_000);
-  assert.deepEqual([view.current, view.wait.tag], [null, "a"], "剛回的那則還掛著也不再端出");
+  assert.deepEqual([view.current.key, view.wait], ["b@2", null], "剛回的那則還掛著也不再端出，排隊的 b 換上");
   const perm = entry("p@3", "permission", 3, { paneKey: "p" });
   view = focusStep(view.state, [b, perm], t0 + 20_000);
-  assert.equal(view.current, null, "等待中其他 session 的 🔐 不插隊");
+  assert.equal(view.current.key, "b@2", "新停下的 🔐 不搶畫面");
   const again = entry("a@9", "waiting", 9, { paneKey: "a" });
-  const back = focusStep(view.state, [b, perm, again], t0 + FOCUS_WAIT_MS - 1);
-  assert.deepEqual([back.current.key, back.wait], ["a@9", null]);
-  const late = focusStep(view.state, [b, perm], t0 + FOCUS_WAIT_MS);
-  assert.deepEqual([late.current.key, late.wait], ["p@3", null], "超過 60 秒換排隊中的下一題，🔐 在最前");
-  const afterLate = focusStep(late.state, [b, perm, again], t0 + FOCUS_WAIT_MS + 1);
-  assert.equal(afterLate.current.key, "p@3", "超時後它再停下就照排隊");
+  view = focusStep(view.state, [b, perm, again], t0 + 21_000);
+  assert.deepEqual([view.current.key, view.queue.map((e) => e.key)], ["b@2", ["a@9", "p@3"]]);
 });
 
 test("專注佇列：「延後處理」立刻放棄等待，把目前這題移到隊尾", () => {
@@ -2490,14 +2486,15 @@ test("專注佇列：回覆 A 後 A 超過 60 秒才再停下，畫面上的 B �
   assert.deepEqual([view.current.key, view.queue.map((e) => e.key)], ["b@2", ["a@9", "c@3"]], "B 仍在畫面上，A 排第 1 位（🔐 之前）");
 });
 
-test("專注佇列：回覆 A 後 A 在 60 秒內再停下，直接上畫面", () => {
+test("專注佇列：回覆 A 時排隊有 B，B 立刻上畫面；A 在 60 秒內再停下也不搶，排在排隊第 1 位", () => {
   const a = entry("a@1", "waiting", 1, { paneKey: "a", tag: "a" });
   const b = entry("b@2", "permission", 2, { paneKey: "b" });
   let view = focusStep(focusPick(emptyFocus(), "a@1", 10), [a, b], 10);
   view = focusStep(focusReplied(view.state, [a, b], [{ paneKey: "a", tag: "a" }], 10), [a, b], 10);
+  assert.deepEqual([view.current.key, view.wait], ["b@2", null]);
   const again = entry("a@9", "waiting", 9, { paneKey: "a" });
   view = focusStep(view.state, [b, again], 10 + FOCUS_WAIT_MS - 1);
-  assert.deepEqual([view.current.key, view.wait, view.queue.map((e) => e.key)], ["a@9", null, ["b@2"]]);
+  assert.deepEqual([view.current.key, view.wait, view.queue.map((e) => e.key)], ["b@2", null, ["a@9"]]);
 });
 
 test("專注佇列：上一題被延後、或自己停下沒被回覆的 session 再停下，不進第一層，照一般規則排", () => {
@@ -2559,7 +2556,7 @@ test("專注佇列：第一層的題目被切走仍留第一層（照停下時�
   assert.deepEqual([view.current.key, view.queue.map((e) => e.key)], ["b@50", ["x@3", "y@30", "a@40"]], "按 8 延後的第一層題目掉到最後");
 });
 
-test("專注佇列時間線：回覆送出後子 session 搶先停下，新題直接上橫條且只算回覆當下那題；打字回覆（含 after-send）與按鈕回覆都一樣", () => {
+test("專注佇列時間線：回覆送出後子 session 搶先停下，排隊有別題時新題排在排隊第 1 位，且只算回覆當下那題；打字回覆（含 after-send）與按鈕回覆都一樣", () => {
   const t0 = 1_791_168_832_980;
   const old = entry("a@1791168000000", "waiting", 1_791_168_000_000, { paneKey: "a", handle: "h-a", tag: "a" });
   const b = entry("b@1791167000000", "permission", 1_791_167_000_000, { paneKey: "b" });
@@ -2571,25 +2568,26 @@ test("專注佇列時間線：回覆送出後子 session 搶先停下，新題�
     let view = focusStep(state, [next, b], t0 + 2_000);
     if (afterSend) view = focusStep(focusReplied(view.state, [next, b], [{ paneKey: "a", handle: "h-a", tag: "a" }], t0 + 3_000), [next, b], t0 + 3_000);
     view = focusStep(view.state, [next, b], t0 + 5_000);
-    assert.deepEqual([view.current?.key, view.state.answered, view.queue.map((e) => e.key)], [next.key, [], ["b@1791167000000"]], afterSend ? "打字回覆" : "按鈕回覆");
+    assert.deepEqual([view.current?.key, view.state.answered, view.queue.map((e) => e.key)], [b.key, [], [next.key]], afterSend ? "打字回覆" : "按鈕回覆");
     assert.deepEqual(view.state.replied, [], "已回來的 session 不再記成等它回來");
     state = focusReplied(focusStep(start, [old, b], t0).state, [old, b], [reply], t0 + 1_000);
     assert.deepEqual(state.answered, [old.key], "子 session 還沒停下時只記回覆當下那題");
     view = focusStep(state, [next, b], t0 + 4_000);
     if (afterSend) view = focusStep(focusReplied(view.state, [next, b], [{ paneKey: "a", handle: "h-a", tag: "a" }], t0 + 4_500), [next, b], t0 + 4_500);
-    assert.deepEqual([view.current?.key, view.state.answered], [next.key, []]);
+    assert.deepEqual([view.current?.key, view.state.answered, view.queue.map((e) => e.key)], [b.key, [], [next.key]]);
   }
 });
 
-test("專注佇列時間線：回覆後超過 60 秒才回來，橫條換成排隊第一題且不再變，回來的 session 排在排隊第 1 位", () => {
+test("專注佇列時間線：回覆後排隊有別題就立刻換上排隊第一題且不再變，晚回來的 session 排在排隊第 1 位", () => {
   const t0 = 1_791_168_832_980;
   const old = entry("a@1791168000000", "waiting", 1_791_168_000_000, { paneKey: "a", handle: "h-a", tag: "a" });
   const b = entry("b@1791167000000", "waiting", 1_791_167_000_000, { paneKey: "b" });
   const c = entry("c@1791166000000", "permission", 1_791_166_000_000, { paneKey: "c" });
   let view = focusStep(focusPick(emptyFocus(), old.key, t0 - 5_000), [old, b, c], t0 - 5_000);
   view = focusStep(focusReplied(view.state, [old, b, c], [{ paneKey: "a", handle: "h-a", tag: "a", at: t0 }], t0 + 1_000), [old, b, c], t0 + 1_000);
+  assert.deepEqual([view.current.key, view.wait], ["c@1791166000000", null]);
   view = focusStep(focusReplied(view.state, [b, c], [{ paneKey: "a", handle: "h-a", tag: "a" }], t0 + 2_000), [b, c], t0 + 2_000);
-  assert.deepEqual([view.current, view.wait?.tag], [null, "a"]);
+  assert.deepEqual([view.current.key, view.wait], ["c@1791166000000", null], "after-send 晚到也不換掉已上橫條的題");
   view = focusStep(view.state, [b, c], t0 + 2_000 + FOCUS_WAIT_MS);
   assert.deepEqual([view.current.key, view.wait], ["c@1791166000000", null]);
   const next = entry(`a@${t0 + 90_000}`, "done", t0 + 90_000, { paneKey: "a", handle: "h-a", tag: "a" });
@@ -2666,7 +2664,7 @@ test("watcher 不帶 baseline 啟動：停下紀錄裡沒有的定稿補叫醒�
       const out = run("watch.mjs", ["--takeover"], { dir: fake({ mutatePs }), env });
       assert.equal(out.out.includes("###"), false, out.out);
       const body = out.lines.filter((l) => !l.startsWith("baseline: "));
-      if (mods) assert.ok(body.length > 0 && body.every((l) => /^\[.+\] 已完成：/.test(l)), out.out);
+      if (mods) assert.ok(body.length > 0 && body.every((l) => /^✅ `.+` 已完成：/.test(l)), out.out);
       else assert.deepEqual(body, ["[watch] timeout"], out.out);
     }
   }
@@ -2677,7 +2675,7 @@ test("有 mods 時 watcher 不為題目叫醒中控台：題目停下只寫紀�
   const env = { WORKTREE_CONSOLE_HOME: home, WATCH_TIMEOUT_MS: "300" };
   const dir = fake({ mutatePs: stagger });
   const out = run("watch.mjs", ["--baseline", allPanes("busy")], { dir, env });
-  assert.deepEqual(out.lines.filter((l) => !l.startsWith("baseline: ")), ["[release…#2] 已完成：好了。"], out.out);
+  assert.deepEqual(out.lines.filter((l) => !l.startsWith("baseline: ")), ["✅ `release…#2` 已完成：好了。"], out.out);
   assert.ok(!out.out.includes("###"), out.out);
   for (let i = 0; i < 2; i++) {
     const again = run("watch.mjs", ["--baseline", allPanes("busy")], { dir, env });
@@ -2782,7 +2780,7 @@ test("專注：切題把排隊題放上橫條、沒回的原題排到最後；�
   assert.deepEqual([unit.current.key, unit.queue.map((e) => e.key)], ["b", ["c", "a"]], "🔐 固定最前");
 });
 
-test("專注：其他 session 有新題時橫條題目不動、排隊多一題標 isNew、統計加 1；回完等同一 session 60 秒，它再問就直接上橫條並 announce", () => {
+test("專注：其他 session 有新題時橫條題目不動、排隊多一題標 isNew、統計加 1；回完一題排隊有別題就立刻換上並 announce，剛回的 session 再問排在排隊第 1 位、標 isNew", () => {
   const home = consoleHome({ mods: true });
   const env = { WORKTREE_CONSOLE_HOME: home };
   const quiet = (ps) => { stagger(ps); releaseBusy(ps); };
@@ -2794,17 +2792,12 @@ test("專注：其他 session 有新題時橫條題目不動、排隊多一題�
   assert.deepEqual([after.currentTag, after.announce], ["PROJ-102(perm)", null], "橫條題目不動，也不印");
   assert.deepEqual(after.queue.map((q) => [after.tagOf(q.key), q.isNew]), [["PROJ-102(question)", false], ["release…#1", true]]);
   assert.match(after.stats, /^等待回應 2 \| 等待授權 1 /);
-  assert.deepEqual(run("console.mjs", ["after-send", "--repo", app(), "PROJ-102(perm)"], { dir, env }).lines, ["等 PROJ-102(perm) 回應中…　還有 2 題排隊", "待取暱稱：chris-proj-102-question（app）、proj-102-perm（app）、release-2026-10（app）"]);
-  const waiting = focusRun(dir, env);
-  assert.deepEqual([waiting.current, waiting.waiting.tag, waiting.announce], [null, "PROJ-102(perm)", null]);
+  assert.deepEqual(run("console.mjs", ["after-send", "--repo", app(), "PROJ-102(perm)"], { dir, env }).lines, ["還有 1 題排隊", "待取暱稱：chris-proj-102-question（app）、proj-102-perm（app）、release-2026-10（app）"]);
+  const moved = focusRun(dir, env);
+  assert.deepEqual([moved.currentTag, moved.announce, moved.waiting], ["PROJ-102(question)", "PROJ-102(question)", null], "排隊有別題：立刻輪到排隊第一題並 announce");
   const asksAgain = fake({ mutatePs: (ps) => { quiet(ps); Object.assign(agentIn(ps, "release-2026-10")[0], { state: "done", toolName: null, lastAssistantMessage: "要先跑測試嗎？", stateStartedAt: 1790787900000 }); Object.assign(agentIn(ps, "proj-102-perm")[0], { state: "done", toolName: null, lastAssistantMessage: "要改用 db:reset 嗎？", stateStartedAt: 1790787950000 }); } });
   const sticky = focusRun(asksAgain, env);
-  assert.deepEqual([sticky.currentTag, sticky.announce, sticky.waiting], ["PROJ-102(perm)", "PROJ-102(perm)", null], "60 秒內同一 session 又問：不換人直接上橫條");
-  run("console.mjs", ["after-send", "--repo", app(), "PROJ-102(perm)"], { dir: asksAgain, env });
-  const state = readJson(home, "focus.json");
-  fs.writeFileSync(path.join(home, "focus.json"), JSON.stringify({ ...state, wait: { ...state.wait, until: Date.now() - 1 } }));
-  const moved = focusRun(asksAgain, env);
-  assert.deepEqual([moved.currentTag, moved.announce], ["PROJ-102(question)", "PROJ-102(question)"], "超過 60 秒自動輪到排隊第一題並 announce");
+  assert.deepEqual([sticky.currentTag, sticky.queue.map((q) => [sticky.tagOf(q.key), q.isNew])], ["PROJ-102(question)", [["PROJ-102(perm)", true], ["release…#1", false]]], "剛回的 session 又問：不搶畫面，排排隊第 1 位並標 ✨；早就在排的不再標");
 });
 
 test("console.mjs focus：只回應中控台自己的分頁；每個 session 一張卡片資料，含狀態、階段、摘要、問題、a/b/c 選項與完整回報（不含建議）", () => {
@@ -3106,13 +3099,20 @@ test("批改單分已決定與待決定：中控台打「1 b；2 a」原文送�
   assert.deepEqual(sentTo(all), ["terminal send --terminal term_b --text a --enter"]);
 });
 
-test("批改單分已決定與待決定：按 9 印出的回報含已決定、每題待決定與整張單的建議，每行一字不漏、沒有「…」截斷", () => {
+test("批改單分已決定與待決定：按 9 印出 `問題`／`建議` 兩段，含每條已決定、每題待決定與整張單和它們的建議，每行一字不漏、沒有「…」截斷", async () => {
+  const { unquoted } = await import("../hooks/digest.mjs");
   const dir = replyWorld(SPLIT_SHEET, "a");
   const view = focusRun(dir, { WORKTREE_CONSOLE_HOME: consoleHome({ mods: true }) });
   const card = view.sessions.find((s) => s.tag === "PROJ-102(question)");
   assert.equal(card.question, "批改單 待決定 3 題（🔴 2 題要你看）");
-  for (const line of SPLIT_SHEET.split("\n").slice(1).filter((l) => l.trim())) assert.ok(card.report.includes(`> ${line}`), line);
-  assert.deepEqual(card.report.split("\n").filter((l) => l.endsWith("…")), []);
+  const lines = card.report.split("\n").map((l) => l.replace(/ {2}$/, ""));
+  assert.equal(lines[0], "💬 PROJ-102(question) 等你回應");
+  assert.ok(lines.includes("`問題`") && lines.includes("`建議`"));
+  for (const line of SPLIT_SHEET.split("\n").filter((l) => /^(\d+\.|- \*\*[a-c]\.\*\*)/.test(l))) assert.ok(lines.includes(line.replace(/\*\*/g, "")), line);
+  for (const n of [1, 2, 3]) assert.ok(lines.some((l) => l.startsWith(`待決定 ${n}：`)) && lines.some((l) => l.startsWith(`待決定 ${n} `)), `待決定 ${n}`);
+  assert.ok(lines.includes("整張單") && lines.some((l) => l.startsWith("整張單 a")));
+  assert.deepEqual(unquoted(lines.slice(2), SPLIT_SHEET), []);
+  assert.deepEqual(lines.filter((l) => l.endsWith("…")), []);
 });
 
 test("回答路由：選單題的 a、b 轉成選單實際編號再代按", () => {
@@ -3122,13 +3122,13 @@ test("回答路由：選單題的 a、b 轉成選單實際編號再代按", () =
   assert.match(res.lines[0], /^\[PROJ-103\] /);
 });
 
-test("有 mods 時在輸入框回覆（send 送達）也算回完這題：專注改成等這個 session；沒有 mods 時不碰專注狀態", () => {
+test("有 mods 時在輸入框回覆（send 送達）也算回完這題：排隊有別題就換上別題、不等它；沒有 mods 時不碰專注狀態", () => {
   const home = consoleHome({ mods: true });
   const sent = sendRun(["chat"], SCREENS.chat[1], { WORKTREE_CONSOLE_HOME: home });
   assert.equal(sent.out, "[PROJ-103] 已送出");
   const state = readJson(home, "focus.json");
-  assert.deepEqual([state.wait.tag, state.wait.handle, state.current], ["PROJ-103", "term_e", null]);
-  assert.ok(state.wait.until > Date.now() + FOCUS_WAIT_MS - 10_000);
+  assert.deepEqual([state.wait, state.replied.map((r) => r.handle)], [null, ["term_e"]], "排隊有別題：記下回覆，不等它");
+  assert.ok(state.current);
   const plain = consoleHome();
   assert.equal(sendRun(["chat"], SCREENS.chat[1], { WORKTREE_CONSOLE_HOME: plain }).out, "[PROJ-103] 已送出");
   assert.ok(!fs.existsSync(path.join(plain, "focus.json")));
@@ -3335,20 +3335,23 @@ test("API 錯誤停下：不用 Orca 給的最後回覆（空的或前一個工�
   assert.equal(statusOf("term_api_c", "第 8 題記下了，網址是？").kind, "waiting", "錯誤之後又正常回覆就照 Orca 的內容");
 });
 
-test("專注佇列：橫條上的 session 被直接在它自己的分頁回覆（開始執行）也等它 60 秒；封存或關掉的不等", () => {
+test("專注佇列：橫條上的 session 被直接在它自己的分頁回覆（開始執行）：排隊有別題就換上；排隊沒有別題才等它 60 秒；封存或關掉的不等", () => {
   const a = entry("a@1", "waiting", 1, { paneKey: "a", tag: "a" });
   const b = entry("b@2", "waiting", 2, { paneKey: "b", tag: "b" });
+  const busy = [{ paneKey: "a", handle: "h-a", tag: "a" }];
   const start = focusStep(emptyFocus(), [a, b], 10).state;
-  let view = focusStep(start, [b], 20, [{ paneKey: "a", handle: "h-a", tag: "a" }]);
-  assert.deepEqual([view.current, view.wait?.tag], [null, "a"], "原本那題消失、它在執行中：不換下一題");
-  view = focusStep(view.state, [b], 30, [{ paneKey: "a", tag: "a" }]);
+  let view = focusStep(start, [b], 20, busy);
+  assert.deepEqual([view.current?.key, view.wait], ["b@2", null], "原本那題消失、它在執行中：排隊有 b 就換上 b");
+  const lone = focusStep(emptyFocus(), [a], 10).state;
+  view = focusStep(lone, [], 20, busy);
+  assert.deepEqual([view.current, view.wait?.tag], [null, "a"], "排隊沒有別題：等它");
+  view = focusStep(view.state, [], 30, busy);
   assert.equal(view.current, null, "等待中照樣不換");
   const again = entry("a@25", "waiting", 25, { paneKey: "a", tag: "a" });
-  view = focusStep(view.state, [b, again], 40);
-  assert.deepEqual([view.current?.key, view.wait], ["a@25", null], "它再停下就端它的新題目");
+  assert.deepEqual([focusStep(view.state, [again], 40).current?.key, focusStep(view.state, [again], 40).wait], ["a@25", null], "它再停下就端它的新題目");
   assert.equal(focusStep(start, [b], 20).current.key, "b@2", "不在執行中（封存、關掉）就照排隊");
-  const late = focusStep(focusStep(start, [b], 20, [{ paneKey: "a", tag: "a" }]).state, [b], 20 + FOCUS_WAIT_MS, [{ paneKey: "a", tag: "a" }]);
-  assert.equal(late.current.key, "b@2", "60 秒到了就換下一題，不再重新起算");
+  const late = focusStep(focusStep(lone, [], 20, busy).state, [], 20 + FOCUS_WAIT_MS, busy);
+  assert.deepEqual([late.current, late.wait], [null, null], "60 秒到了就不再等，不重新起算");
 });
 
 test("專注橫條存檔：輪詢最後只寫標題快取，不蓋掉輪詢期間回覆存下的等待", () => {
@@ -3622,14 +3625,16 @@ function urgencyAdvisor(done) {
   return home;
 }
 
-test("橫條只放緊急題：advisor 判成非緊急的題不上橫條（交給代回）；判成緊急、或超過 2 分鐘判不出來的照上橫條", () => {
-  const q = "- **A**：先改 API\n- **B**：先改畫面\n\n先做哪個？\n\n建議：B";
+test("橫條只放緊急題：advisor 判成非緊急的「第 N 題」不上橫條（交給代回）；判成緊急、或超過 20 秒判不出來的照上橫條；沒有標題的自由提問不等 advisor", () => {
+  const q = "**第 1 題：先做哪個？**\n\n- **A**：先改 API\n- **B**：先改畫面\n\n建議：B";
+  const free = focusRun(replyWorld("- **A**：先改 API\n- **B**：先改畫面\n\n先做哪個？\n\n建議：B", "B"), { WORKTREE_CONSOLE_HOME: consoleHome({ mods: true }), ADVISOR_HOME: urgencyAdvisor({ urgent: null, brief: [{ question: "先做哪個？", plan: "先改畫面", impact: "訂單頁" }] }) });
+  assert.ok([free.currentTag, ...free.queueTags].includes("PROJ-102(question)"), "自由提問就算有非緊急預測也上橫條");
   const band = (done) => focusRun(replyWorld(q, "B"), { WORKTREE_CONSOLE_HOME: consoleHome({ mods: true }), ADVISOR_HOME: urgencyAdvisor(done) });
   const calm = band({ urgent: null, brief: [{ question: "先做哪個？", plan: "先改畫面", impact: "訂單頁" }] });
   assert.notEqual(calm.currentTag, "PROJ-102(question)");
   assert.ok(!calm.queueTags.includes("PROJ-102(question)"));
   assert.equal(band({ urgent: "代價高的決定", brief: [] }).currentTag, "PROJ-102(question)");
-  assert.equal(band(null).currentTag, "PROJ-102(question)", "停下超過 2 分鐘還沒判完算緊急");
+  assert.equal(band(null).currentTag, "PROJ-102(question)", "停下超過 20 秒還沒判完算緊急");
 });
 
 const skillDir = path.join(root, "skills", "worktree-console");

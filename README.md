@@ -20,7 +20,7 @@ worktree-console 是一個 Claude Code plugin。在 [Orca](https://github.com/st
 - **丟一張票，就有一個跑起來的 session。** 給它一張 Linear 票（或直接講任務）。它會讀票、找出母票、提議 repo 與 branch 名稱，你確認後就建好 worktree，並在那裡開一個 Claude Code session。
 - **session 自己回報。** watcher 盯著每個 session。哪個停下來問問題、做完了、或要授權，中控台就告訴你是哪張票、它要什麼。
 - **專注模式：一次一題，按一個鍵就回。** 輸入框上方的橫條永遠顯示目前這題和它的選項。回 `b`，中控台就送出那個 session 要的寫法（`B`、`2` 或正確的選單項目）。其他題在排隊列等著（`1`–`5` 跳過去、`8` 延後、`9` 再印一次題目、`0` 打開側邊面板，每個 session 一張卡片，分成「待回覆、全部、封存」三個分頁）。完整回報直接印進對話，不花 token。專注模式需要支援 mods（plugin 函式 hook）的 Claude Code，以及本 marketplace 另外提供的 `focus-show` plugin。
-- **實作前一次審完。** 子 session 規劃時問的非緊急題由 advisor 直接代回、不打斷你；它自己推測的決定也記下來。進入實作前（前端 dev-flow 的 `approve`、後端的 `confirm-spec`、define-goal 的 `handoff-files.mjs`、第一次改檔）hook 先擋下，等你在專注面板把整張審核單看完：每件一個 Enter 通過，或就地改、就地問。緊急的 10 類題（授權、不可逆或對外動作、代價高的決定、要你本人判定的驗收……）照舊當下問你。
+- **實作前一次審完。** 子 session 規劃時問的非緊急題由 advisor 直接代回、不打斷你（advisor 最多等 20 秒；沒有「第 N 題」標題的自由提問、提到 force push、推 main、SSH、RDS 的題不等它，一停下就上橫條）；它自己推測的決定也記下來。進入實作前（前端 dev-flow 的 `approve`、後端的 `confirm-spec`、define-goal 的 `handoff-files.mjs`、第一次改檔）hook 先擋下，等你在專注面板把整張審核單看完：每件一個 Enter 通過，或就地改、就地問。緊急的 10 類題（授權、不可逆或對外動作、代價高的決定、要你本人判定的驗收……）照舊當下問你。
 - **用手機連上中控台。** 中控台啟動時會替自己的 session 打開 Remote Control（只開它自己，不開它開出來的 session），所以手機 Claude app 的 Remote Control 清單看得到中控台。中控台自動交棒換成新 session 後，會再打開一次。
 - **每個 session 都有名稱。** 中控台開的每個 session 都用 `claude --name <名稱>` 啟動；在 herdr 裡，它開的每個分頁也都有名稱（中控台自己的分頁叫 `console`）。開 session 時可以給名稱，之後也能改名；有名稱時，看板顯示名稱而不是票號。
 - **一張看板看全部。** `現在狀況` 每個 repo 印一張表：狀態、票號、摘要、階段（未開工、規劃中、實作中、已推送）與最後動態，每個 session 走到哪一眼看完。
@@ -75,9 +75,9 @@ worktree-console 是一個 Claude Code plugin。在 [Orca](https://github.com/st
 
 狀態存在 `~/.config/worktree-console/`（中控台登記、專注狀態、封存、設定與你自己的 `prompt.md`）、`~/.config/claude-handoff/`（交棒設定與說明）和 `~/.worktree-console/`（過程紀錄）。用到 Linear token 時，它存在 macOS 鑰匙圈的 `worktree-console-linear`。
 
-專注模式下（有 mods）你在看別題時，別的 session 做完（最後一行「已完成」，或沒問你就停下）會叫醒中控台，對話多一行 `[<代號>] 已完成：<一句>`，不貼看板；那個 session 照舊在橫條排隊。在等你的題目照舊只上橫條。
+專注模式下（有 mods）你在看別題時，別的 session 做完（最後一行「已完成」，或沒問你就停下）會叫醒中控台，對話多一行 ``✅ `<代號>` 已完成：<一句>``，不貼看板；那個 session 照舊在橫條排隊。在等你的題目照舊只上橫條。
 
-中控台管理的子 session 每次停下，背景會用 `claude -p --model sonnet` 把這一輪回覆摘要成四層白話：在做什麼、卡在哪（沒卡住就省略）、做了什麼、要你決定（回覆有建議時同一行寫「建議：…」；不用回答時改成「下一步」）。子 session 分頁的輸入框上方先畫一條「── 摘要 ──」，下面一層一行；中控台面板選中卡片按 `d` 打開或收起摘要小視窗；題目送回中控台時（`/focus-show`、沒有 mods 的 watcher 回報）照原文印，最下面接這四層。題目換上橫條時摘要還在產生就最多等 15 秒，逾時只印原文。中控台自動送出的續命或快取交棒訊息觸發的那一輪不摘要，保留上一份；卡片上的摘要對不上這次停下的回覆時顯示「還沒有摘要」。要換模型就在 `config.json` 設 `"summaryModel": "haiku"`。每次呼叫的 token 與 `total_cost_usd` 記在 `~/.config/worktree-console/summary-usage.jsonl`。
+中控台管理的子 session 每次停下，背景會用 `claude -p --model sonnet` 把這一輪回覆摘要成四層白話：在做什麼、卡在哪（沒卡住就省略）、做了什麼、要你決定（回覆有建議時同一行寫「建議：…」；不用回答時改成「下一步」）。子 session 分頁的輸入框上方先畫一條「── 摘要 ──」，下面一層一行；中控台面板選中卡片按 `d` 打開或收起摘要小視窗；沒有 mods 的 watcher 回報照原文印，最下面接這四層。專注模式的 `/focus-show` 只印 `問題`、`建議` 兩段、不附原文：兩題以上（含批改單）逐題從原文搬，只有一題取摘要的「要你決定」層；搬出來的每一行都要在原文逐字找得到、題數與選項都對得上才這樣印，否則照舊印原文加四層摘要。題目換上橫條時摘要還在產生就最多等 15 秒，逾時只印原文。中控台自動送出的續命或快取交棒訊息觸發的那一輪不摘要，保留上一份；卡片上的摘要對不上這次停下的回覆時顯示「還沒有摘要」。要換模型就在 `config.json` 設 `"summaryModel": "haiku"`。每次呼叫的 token 與 `total_cost_usd` 記在 `~/.config/worktree-console/summary-usage.jsonl`。
 
 ## session 名稱
 

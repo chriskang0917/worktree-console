@@ -73,7 +73,7 @@ test("緊急名單 10 類一律上橫條不代回：等待授權、session 異�
   assert.equal(split.delegate.items.length, 2, "一則多題拆成多件審核項目");
 });
 
-test("其他題等 advisor 判完：判斷中不上橫條；超過 2 分鐘判不出來（還在判、失敗、沒有預測）算緊急；非緊急直接代回", () => {
+test("其他題等 advisor 判完：判斷中不上橫條；超過 20 秒判不出來（還在判、失敗、沒有預測）算緊急；非緊急直接代回", () => {
   const w = world({ since: NOW - 10_000 });
   assert.deepEqual(classify(w.item, { prediction: { status: "pending" }, now: NOW }), { band: false, wait: true });
   assert.deepEqual(classify(w.item, { prediction: null, now: NOW }), { band: false, wait: true });
@@ -87,14 +87,18 @@ test("其他題等 advisor 判完：判斷中不上橫條；超過 2 分鐘判�
   assert.deepEqual(d.delegate.items[0].basis, { kind: "precedent", source: "11/10 你回「b」" });
 });
 
-test("沒有選項的開放題照同一套規則代回（一般句子與「第 N 題」都算）；緊急的照舊上橫條", () => {
+test("沒有選項的「第 N 題」開放題照同一套規則代回；沒有標題的一般句子是自由提問，不等 advisor 直接上橫條；緊急的照舊上橫條", () => {
   const answer = ready({ answer: "寫安裝與用法兩段" });
-  for (const text of ["README 要寫什麼內容？", "做完了。\n\nREADME 要寫什麼內容？", "**第 2 題：README 要寫什麼內容？**\n\n建議：安裝與用法"]) {
-    const v = classify(world({ text }).item, { prediction: answer, now: NOW });
-    assert.equal(v.band, false, text);
-    assert.equal(v.delegate.answer, "寫安裝與用法兩段", text);
+  const v = classify(world({ text: "**第 2 題：README 要寫什麼內容？**\n\n建議：安裝與用法" }).item, { prediction: answer, now: NOW });
+  assert.equal(v.band, false);
+  assert.equal(v.delegate.answer, "寫安裝與用法兩段");
+  for (const text of ["README 要寫什麼內容？", "做完了。\n\nREADME 要寫什麼內容？"]) {
+    const free = classify(world({ text }).item, { prediction: answer, now: NOW });
+    assert.equal(free.band, true, text);
+    assert.equal(free.delegate, undefined, text);
   }
-  assert.deepEqual(classify(world({ text: "要先做哪張票？" }).item, { prediction: ready({ urgent: URGENT[3] }), now: NOW }), { band: true, urgent: URGENT[3] });
+  assert.deepEqual(classify(world({ text: "**第 3 題：要先做哪張票？**\n\n建議：PROJ-1" }).item, { prediction: ready({ urgent: URGENT[3] }), now: NOW }), { band: true, urgent: URGENT[3] });
+  assert.deepEqual(classify(world({ text: "要先做哪張票？" }).item, { prediction: ready({ urgent: URGENT[3] }), now: NOW }), { band: true, urgent: null, reason: "自由提問" }, "自由提問不讀預測");
 });
 
 test("一般句子的問號要在最後一段、而且不在程式碼、引用框、表格或標題裡，才算在問；不算的照舊上橫條", () => {
@@ -109,7 +113,7 @@ test("一般句子的問號要在最後一段、而且不在程式碼、引用�
     const v = classify(world({ text }).item, { prediction: ready(), now: NOW });
     assert.equal(v.delegate, undefined, text);
   }
-  assert.equal(classify(world({ text: "已經修好。\n\n要順便把舊測試也改掉嗎？" }).item, { prediction: ready(), now: NOW }).band, false);
+  assert.equal(classify(world({ text: "已經修好。\n\n**第 1 題：要順便把舊測試也改掉嗎？**" }).item, { prediction: ready(), now: NOW }).band, false);
 });
 
 test("面板與看板的 💬 跟代回同一條：「第 N 題」、a b c 選項或最後一段有問句才算在問；自問自答的報告顯示 ⏸", () => {

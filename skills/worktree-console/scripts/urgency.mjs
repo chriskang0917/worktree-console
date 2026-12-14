@@ -1,4 +1,4 @@
-// Which waiting questions reach the band: urgent ones at once, others only after the advisor has judged them; a non-urgent one is answered for the user.
+// Which waiting questions reach the band: urgent ones at once, others only after the advisor has judged them (20 s at most); a non-urgent one is answered for the user.
 import fs from "node:fs";
 import path from "node:path";
 import { asksSeveral, asksUser, batchSheet, homeRunFolder } from "./lib.mjs";
@@ -17,7 +17,7 @@ export const URGENT = [
   "判斷不出是否緊急",
 ];
 export const UNSURE = URGENT[9];
-export const JUDGE_WAIT_MS = 120_000;
+export const JUDGE_WAIT_MS = 20_000;
 export const DELEGATE_PREFIX = "（中控台代回，待實作前審核）";
 export const SHEET_ANSWER = `${DELEGATE_PREFIX}全照建議`;
 
@@ -25,6 +25,12 @@ const UNDECIDED = /第\s*\d+\s*題（gate#[0-9a-z]{8}-\d+）[：:]/;
 const GATE_STOP = /^\s*審核單[：:]|console\.mjs review sheet/m;
 const SUBMIT = /回「送審」/;
 const LIVE = /說「定稿」/;
+// The advisor files a stop whose last message has no such heading as free-form, in a file the console does not read.
+const ADVISOR_TOPIC = /\*\*第\s*\d+\s*題[:：]/;
+const PLAIN_URGENT = [
+  [/force[\s-]*push|--force-with-lease|\bpush\b[^\n]*?(?:\s--force\b|\s-f\b)|(?:推|push)\s*(?:到|上|進)?\s*(?:origin\s+)?(?:main|master)\b/i, URGENT[2]],
+  [/\bssh\b|\brds\b/i, URGENT[7]],
+];
 const ms = (t) => (typeof t === "number" ? t : Date.parse(t ?? "")) || 0;
 
 export const isUndecided = (text) => UNDECIDED.test(String(text ?? ""));
@@ -88,6 +94,22 @@ export function implementReport(row) {
   return row?.repo && row?.branch ? read(path.join(homeRunFolder(row.repo, row.branch), "implement-report.md")) : null;
 }
 
+// Force push, pushing to main or master, SSH and RDS are urgent by their words alone; a menu is matched on its lead, questions and options.
+export function plainUrgent(item) {
+  const status = item.session?.status ?? {};
+  const menu = (status.menu ?? []).flatMap((q) => [q.header, q.question, ...(q.options ?? []).flatMap((o) => [o.label, o.description])]);
+  const text = [status.text, status.lead, ...menu].filter(Boolean).join("\n");
+  return PLAIN_URGENT.find(([re]) => re.test(text))?.[1] ?? null;
+}
+
+// A text stop whose last message carries no 「**第 N 題：」 heading; a kept-alive session is judged by the stop it kept.
+export function freeQuestion(item) {
+  if (item.kind !== "text") return false;
+  const s = item.session ?? {};
+  const last = s.realStatus ? s.status?.text : s.agent?.finalMessage || s.status?.text;
+  return !ADVISOR_TOPIC.test(String(last ?? ""));
+}
+
 const urgent = (reason) => ({ band: true, urgent: reason });
 const onBand = (reason) => ({ band: true, urgent: null, reason });
 
@@ -113,10 +135,13 @@ export function classify(item, { prediction = null, now = Date.now(), gateBlocke
     return { band: false, delegate: { answer: SHEET_ANSWER, items, sheet: true } };
   }
   if (isUndecided(text)) return urgent(URGENT[4]);
+  const words = plainUrgent(item);
+  if (words) return urgent(words);
   if (kind === "text" && !asksUser(text)) return onBand("問句不在最後一段");
-  const since = ms(item.session?.since ?? item.session?.agent?.stateStartedAt) || now;
+  if (freeQuestion(item)) return onBand("自由提問");
+  const since = ms(item.session?.since ?? item.session?.agent?.stateStartedAt);
   const p = prediction;
-  if (!p || p.status === "pending") return now - since >= JUDGE_WAIT_MS ? urgent(UNSURE) : { band: false, wait: true };
+  if (!p || p.status === "pending") return !since || now - since >= JUDGE_WAIT_MS ? urgent(UNSURE) : { band: false, wait: true };
   if (p.status !== "ready") return urgent(UNSURE);
   if (p.urgent === undefined) return urgent(UNSURE);
   if (p.urgent) return urgent(URGENT.includes(p.urgent) ? p.urgent : UNSURE);
