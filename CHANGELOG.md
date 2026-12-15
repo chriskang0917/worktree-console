@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.26.3
+
+- fix: keep the reply when a stop quotes a draft or code in /focus-show
+
 ## 1.26.2
 
 - fix: show queued questions and numbered question lists in the console conversation
