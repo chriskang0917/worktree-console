@@ -106,6 +106,11 @@ function sourceLines(text) {
   return out;
 }
 
+// A quote box or fenced code in the reply: a draft, a log or a diff the question may hinge on, which the two sections would drop.
+export function hasQuotedContent(text) {
+  return /^\s*(>|```|~~~)/m.test(String(text ?? ""));
+}
+
 // How many 「第 N 題」 and 「待決定 N」 headings the source has.
 export function headingCount(text) {
   return sourceLines(text).filter((l) => HEAD.test(plainOf(l))).length;
@@ -283,6 +288,9 @@ export function topicSections(parsed) {
   return broken([...ask, "", ...advice]);
 }
 
+// The recap writing 「建議：沒有，回覆未提供建議」 and the like instead of leaving 建議 out.
+const SAID_NONE = /^[^。]{0,8}?(?:未|沒有?)(?:提供|給出?)?建議/;
+
 // A single question from the recap's 要你決定 layer: before 建議： is the question, after it the advice.
 export function decideSections(layers) {
   const decide = layers?.find((l) => l.key === "decide");
@@ -293,7 +301,8 @@ export function decideSections(layers) {
     const at = line.indexOf("建議：");
     const q = (at < 0 ? line : line.slice(0, at)).replace(/[，,]\s*$/, "").trim();
     if (q) ask.push(q);
-    if (at >= 0 && line.slice(at + 3).trim()) advice.push(line.slice(at + 3).trim());
+    const said = at >= 0 ? line.slice(at + 3).trim() : "";
+    if (said && !SAID_NONE.test(said)) advice.push(said);
   }
   if (!ask.length) return null;
   return broken([ASK_LABEL, ...ask, "", ADVICE_LABEL, ...(advice.length ? advice : [NO_ADVICE])]);

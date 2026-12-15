@@ -411,6 +411,30 @@ test("輪到你的題印進對話：標題一般字級、下面只有 `問題` �
   assert.deepEqual(single, [`💬 ${one.row.label} 等你回應`, "", ASK_LABEL, "欄位標題要用哪個字？", "", ADVICE_LABEL, "b，和畫面一致"]);
 });
 
+test("原文有引用框或程式碼區塊時照舊印原文加摘要：題目可能就是在問那段草稿或輸出", () => {
+  const home = consoleHome();
+  const draft = "第 2 輪的留言還沒回，下面是草稿。\n\n> 確認不是刻意的，已修正（7e32ae72f）。\n\n要我把這段草稿照原文回覆在 Angus 留言底下嗎？";
+  const quoted = world({ text: draft, since: NOW - 10_000 });
+  summaryFile(home, quoted.session.handle, "要你決定：要不要把草稿照原文回覆在 Angus 留言底下？", NOW - 10_000);
+  const out = focusReport(quoted.row, quoted.session.status, quoted.session);
+  assert.match(out[0], /^### 💬 /);
+  assert.ok(out.some((l) => l.includes("確認不是刻意的，已修正（7e32ae72f）。")), "草稿照印");
+  assert.ok(!out.includes(ASK_LABEL), "不印精簡兩段");
+  const fenced = world({ text: `修改前：\n\n\`\`\`\nexit=1\n\`\`\`\n\n${TWO}`, since: NOW - 10_000 });
+  const two = focusReport(fenced.row, fenced.session.status, fenced.session);
+  assert.match(two[0], /^### 💬 /, "兩題以上也一樣");
+  assert.ok(two.some((l) => l.includes("exit=1")));
+});
+
+test("摘要把「沒有建議」寫成建議時，建議欄印「子 session 沒給建議」", () => {
+  for (const said of ["沒有，回覆未提供建議。", "無（回覆未給建議）。你可回「同意」", "回覆沒有給建議。"]) {
+    const lines = decideSections(digestLayers(`要你決定：要不要更新 Linear？建議：${said}`)).map((l) => l.replace(/ {2}$/, ""));
+    assert.deepEqual(lines, [ASK_LABEL, "要不要更新 Linear？", "", ADVICE_LABEL, NO_ADVICE], said);
+  }
+  const real = decideSections(digestLayers("要你決定：要不要合併？建議：先查 CI 有沒有跑完，再決定要不要合併。")).map((l) => l.replace(/ {2}$/, ""));
+  assert.equal(real.at(-1), "先查 CI 有沒有跑完，再決定要不要合併。", "提到「沒有」的真建議照印");
+});
+
 test("真實紀錄回放（SARA-8600）：自由提問停下後第一次輪詢就上橫條，不等在等 SARA-8907 的那 60 秒", { skip: !fs.existsSync(path.join(REAL, "sara-8600-free-predictions.jsonl")) && "本機沒有真實紀錄（test/fixtures/real-stops 不進版控）" }, () => {
   const records = fs.readFileSync(path.join(REAL, "sara-8600-free-predictions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   const starts = records.filter((r) => r.event === "start");
