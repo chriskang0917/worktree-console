@@ -540,3 +540,123 @@ test("真實紀錄回放：12-13 audit 04:42 回「已完成」的那次停下�
   assert.match(res.body[0], /^✅ `[^`]+` 已完成：.+/);
   assert.doesNotMatch(res.body[0], /已完成：已完成/);
 });
+
+const ASK = (q, n = 3) => [user("做事", 0), said(q, n)];
+const focusOf = (w) => JSON.parse(fs.readFileSync(path.join(w.home, "focus.json"), "utf8"));
+const stopAgain = (w, i, entries) => {
+  const s = w.state();
+  s.agents[i].agent_status = "done";
+  s.panes[i + 1].agent_status = "done";
+  w.setState(s);
+  w.transcript(i, entries);
+};
+
+// A holds the band; B was working and then stops with a question that only joins the queue.
+function queuedWorld(name) {
+  const a = worktree(`${name}-a`);
+  const b = worktree(`${name}-b`);
+  const w = world(
+    [
+      { cwd: a.dir, entries: [user("做事"), said("確認頁開好了。\n\n等你：在確認頁決定完按「複製並通知 agent」", 2)] },
+      { cwd: b.dir, status: "working", entries: [user("查一下誰可以按 production 的按鈕")] },
+    ],
+    { mods: true },
+  );
+  const first = w.watch();
+  w.run(["focus"]);
+  return { a, b, w, first };
+}
+
+test("專注模式：排在後面、在等你的題插一行 💬 `<代號>` 等你回應：<一句>，不印看板與回報；橫條上那題不變（focus.json 的 current 不動）", () => {
+  const { a, b, w, first } = queuedWorld("queued");
+  assert.deepEqual(first.body, ["[watch] timeout"], first.out);
+  const before = focusOf(w).current;
+  assert.match(before, /^w1:p2@/);
+  stopAgain(w, 1, ASK("來源查到了：只有 main 的 Maintainer 能按。\n\n要不要補一個 commit 把限制寫進文件？", 3));
+  const res = w.watch(["--baseline", first.baseline]);
+  assert.deepEqual(res.body, [`💬 \`${b.tag}\` 等你回應：要不要補一個 commit 把限制寫進文件？`], res.out);
+  assert.doesNotMatch(res.out, noise);
+  assert.equal(focusOf(w).current, before, "watcher 不改 focus.json");
+  const band = JSON.parse(w.run(["focus"]).out);
+  assert.equal(band.sessions.find((s) => s.key === band.current)?.tag, a.tag, "橫條上那題不變");
+});
+
+test("同一次停下的通知行只印一次：帶 baseline、不帶、--takeover、再帶 baseline 都不重印；同一 session 下一次停下是新的一行", () => {
+  const { b, w, first } = queuedWorld("queued-once");
+  stopAgain(w, 1, ASK("要 push 嗎？", 3));
+  const res = w.watch(["--baseline", first.baseline]);
+  assert.deepEqual(res.body, [`💬 \`${b.tag}\` 等你回應：要 push 嗎？`], res.out);
+  for (const args of [["--baseline", res.baseline], [], ["--takeover"], ["--baseline", res.baseline]]) {
+    assert.deepEqual(w.watch(args).body, ["[watch] timeout"], args.join(" "));
+  }
+  stopAgain(w, 1, [...ASK("要 push 嗎？", 3), user("先不要", 4), said("好。那要先開 draft PR 嗎？", 5)]);
+  assert.deepEqual(w.watch(["--baseline", res.baseline]).body, [`💬 \`${b.tag}\` 等你回應：好。那要先開 draft PR 嗎？`]);
+});
+
+test("不印通知行：題目直接上橫條、被延後過或已印過的停下、不帶 baseline 啟動時已在排隊的題（記成已通知）", () => {
+  const solo = worktree("queued-solo");
+  const s = world([{ cwd: solo.dir, status: "working", entries: [user("做事")] }], { mods: true });
+  const sFirst = s.watch();
+  stopAgain(s, 0, ASK("要 push 嗎？", 3));
+  assert.deepEqual(s.watch(["--baseline", sFirst.baseline]).body, ["[watch] timeout"], "只有一題時直接上橫條，由 /focus-show 印");
+
+  const { w, first } = queuedWorld("queued-skip");
+  stopAgain(w, 1, ASK("要 push 嗎？", 3));
+  const band = JSON.parse(w.run(["focus"]).out);
+  const key = band.queue[0].key;
+  for (const field of ["reported", "bumped"]) {
+    const f = focusOf(w);
+    fs.writeFileSync(path.join(w.home, "focus.json"), JSON.stringify({ ...f, reported: field === "reported" ? [key] : [], bumped: field === "bumped" ? { [key]: Date.now() } : {} }));
+    assert.deepEqual(w.watch(["--baseline", first.baseline]).body, ["[watch] timeout"], field);
+  }
+  const f = focusOf(w);
+  fs.writeFileSync(path.join(w.home, "focus.json"), JSON.stringify({ ...f, reported: [], bumped: {} }));
+  assert.deepEqual(w.watch().body, ["[watch] timeout"], "不帶 baseline 啟動不補印");
+  assert.deepEqual(w.watch(["--baseline", first.baseline]).body, ["[watch] timeout"], "啟動那輪已記成已通知");
+});
+
+test("沒有 mods 時排在後面的題照舊印完整回報，沒有新的一行", () => {
+  const { b, w, first } = queuedWorld("queued-nomods");
+  const f = focusOf(w);
+  fs.writeFileSync(path.join(w.home, "focus.json"), JSON.stringify({ ...f, modsAt: 0 }));
+  stopAgain(w, 1, ASK("要 push 嗎？", 3));
+  const res = w.watch(["--baseline", first.baseline]);
+  assert.ok(!res.body.some((l) => l.includes("等你回應：")), res.out);
+  assert.ok(res.out.includes(b.tag) && res.out.includes("要 push 嗎？"), res.out);
+});
+
+function advisorFor(w, b, topic) {
+  const now = new Date().toISOString();
+  stopAgain(w, 1, [{ ...user("做事"), timestamp: now }, { ...said(topic), timestamp: now }]);
+  const advisor = path.join(w.dir, "advisor");
+  fs.mkdirSync(advisor, { recursive: true });
+  fs.writeFileSync(path.join(advisor, "advisor.mjs"), "");
+  fs.writeFileSync(path.join(advisor, "state.json"), JSON.stringify({ script: path.join(advisor, "advisor.mjs"), types: {} }));
+  fs.writeFileSync(path.join(advisor, "answers.jsonl"), "");
+  const start = { event: "start", id: "p1", at: now, path: b.dir, kind: "text", question: topic };
+  const done = (urgent) => ({ event: "done", ref: "p1", at: now, answer: "b", reason: "r", type: "t", urgent, brief: [{ question: "q？", plan: "p", impact: "i" }] });
+  const predict = (...lines) => fs.writeFileSync(path.join(advisor, "predictions.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  return { env: { ADVISOR_HOME: advisor }, start, done, predict };
+}
+
+const TOPIC1 = "**第 1 題：欄位標題要用哪個字？**\n\n- **a.** 工單\n- **b.** 製令\n\n建議：b，和畫面一致";
+const queuedNotified = (w) => fs.existsSync(path.join(w.home, "notified.json")) && fs.readFileSync(path.join(w.home, "notified.json"), "utf8").includes("#queued");
+
+test("不在名單上的題不印通知行：advisor 還在判時不印也不記，判完要你看就在下一輪印", () => {
+  const { b, w, first } = queuedWorld("queued-judging");
+  const a = advisorFor(w, b, TOPIC1);
+  a.predict(a.start);
+  assert.deepEqual(w.watch(["--baseline", first.baseline], a.env).body, ["[watch] timeout"], "advisor 還在判");
+  assert.equal(queuedNotified(w), false, "沒印就不記成已通知");
+  a.predict(a.start, a.done("不可逆或對外動作"));
+  assert.deepEqual(w.watch(["--baseline", first.baseline], a.env).body, [`💬 \`${b.tag}\` 等你回應：第 1 題：欄位標題要用哪個字？`]);
+});
+
+test("advisor 判成非緊急、有答案的題被代回，不上名單也不印通知行", () => {
+  const { b, w, first } = queuedWorld("queued-delegated");
+  const a = advisorFor(w, b, TOPIC1);
+  a.predict(a.start, a.done(null));
+  const res = w.watch(["--baseline", first.baseline], a.env);
+  assert.ok(!res.body.some((l) => l.includes("等你回應：")), res.out);
+  assert.equal(queuedNotified(w), false);
+});

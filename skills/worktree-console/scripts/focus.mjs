@@ -208,6 +208,13 @@ export function syncFocus(rows, { now = Date.now(), change = null, heartbeat = f
   return view;
 }
 
+// The band as the next sync would draw it, from the saved focus.json, without saving anything.
+export function bandView(rows, now = Date.now()) {
+  const entries = onBand(focusEntries(rows), rows, now);
+  const busy = rows.flatMap((row) => row.sessions.filter((s) => s.status.kind === "busy").map((s) => ({ paneKey: s.paneKey, handle: s.handle, tag: sessionTag(row, s) })));
+  return focusStep(loadFocus(), entries, now, busy);
+}
+
 // Any failure here keeps every question on the band, so a judging bug never hides one.
 export function onBand(entries, rows, now, judge = verdicts) {
   try {
