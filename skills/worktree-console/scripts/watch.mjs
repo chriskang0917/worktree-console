@@ -26,7 +26,7 @@ import {
 import { terminals } from "./terminals.mjs";
 import { handedOver, keepaliveStep, keepaliveUsage, sessionEntries } from "./keepalive.mjs";
 import { sweepDisposable } from "./disposable.mjs";
-import { DIGEST_WAIT_MS, loadFocus, modsActive, reportWithDigest, stopDigestLines } from "./focus.mjs";
+import { DIGEST_WAIT_MS, bandView, loadFocus, modsActive, reportWithDigest, stopDigestLines } from "./focus.mjs";
 import { answeredStops, commitLog, logEvent, registerConsole, sessionFor, stopLogged } from "./log.mjs";
 import { gitScene } from "./git-scene.mjs";
 import { trialStep } from "./automation.mjs";
@@ -230,8 +230,13 @@ for (;;) {
   let touched = {};
   try {
     pruneIntents();
-    ({ notes, touched } = notices(data.rows, { focused, keepalive: readKeepalive() }));
+    ({ notes, touched } = notices(data.rows, { focused, band: focused ? bandView(data.rows) : null, keepalive: readKeepalive() }));
   } catch {}
+  // Started without a baseline: the queue as it stands was there before this watcher, so it is marked, not printed.
+  if (start) {
+    for (const n of notes.filter((n) => n.queued)) touched[n.key] = { at: Date.now(), checkedAt: Date.now() };
+    notes = notes.filter((n) => !n.queued);
+  }
   const under = new Map(notes.filter((n) => n.under).map((n) => [n.x, n.line]));
   if (baseline) {
     const changed = [];

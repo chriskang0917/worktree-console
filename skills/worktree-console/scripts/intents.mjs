@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { consoleHome, displayWidth, endingOf, git, proseLines, sessionTag, withoutEnding } from "./lib.mjs";
+import { LABELS, consoleHome, displayWidth, endingOf, git, proseLines, sessionTag, withoutEnding } from "./lib.mjs";
 import { gitScene } from "./git-scene.mjs";
 import { awaitsUser, judgedStatus } from "./waiting-line.mjs";
 
@@ -148,6 +148,29 @@ export function doneLine(tag, text) {
   return said ? `✅ \`${tag}\` 已完成：${said}` : `✅ \`${tag}\` 已完成`;
 }
 
+// A question that went into the band's queue behind another session's: the band's own question line, clipped.
+export function queuedLine(tag, kind, question) {
+  const icon = (LABELS[kind] ?? LABELS.waiting).split(" ")[0];
+  const said = String(question ?? "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
+  return `${icon} \`${tag}\` 等你回應${said ? `：${clipColumns(said, SENTENCE_MAX)}` : ""}`;
+}
+
+const bandQuestion = (item) => (item.entries.length > 1 ? item.entries.map((x) => x.question).join(" / ") : item.entries[0]?.question);
+
+// Queued stops that wait on the user while another session's question holds the band; `band` is focus.mjs bandView.
+function queuedNotes(band, seen, keepalive) {
+  const current = band?.current;
+  if (!current) return [];
+  const skip = new Set([...(band.state.reported ?? []), ...Object.keys(band.state.bumped ?? {})]);
+  return band.queue.flatMap((e) => {
+    const x = e.item.session;
+    const key = `${e.key}#queued`;
+    const status = judgedStatus(x, keepalive);
+    if (e.paneKey === current.paneKey || skip.has(e.key) || seen[key] || !awaitsUser(status) || finalized(status)) return [];
+    return [{ x, key, queued: true, line: queuedLine(e.tag, status.kind, bandQuestion(e.item)) }];
+  });
+}
+
 // The line `intent` prints when the stop the intent is about already happened, with the notice key it stands for.
 export function intentNow(row, kind, keepalive = {}) {
   for (const x of row.sessions) {
@@ -164,8 +187,8 @@ export function intentNow(row, kind, keepalive = {}) {
 
 // The watcher's one-line notices this round, each with the key that marks it printed:
 // close (merged, closes now) or hold (not yet; checked again every 5 minutes), start under a finalised report,
-// and in focus mode done for a ⏸ stop that does not wait on the user.
-export function notices(rows, { focused, keepalive = {}, now = Date.now(), seen = readNotified(), intents = readIntents() } = {}) {
+// and in focus mode done for a ⏸ stop that does not wait on the user, and queued for one that does but went behind another question.
+export function notices(rows, { focused, band = null, keepalive = {}, now = Date.now(), seen = readNotified(), intents = readIntents() } = {}) {
   const recheck = Number(process.env.WATCH_RECHECK_MS || RECHECK_MS);
   const out = [];
   const touched = {};
@@ -194,6 +217,7 @@ export function notices(rows, { focused, keepalive = {}, now = Date.now(), seen 
       if (focused && status.kind === "done" && !finalized(status) && !awaitsUser(status) && !seen[`${key}#done`]) out.push({ x, key: `${key}#done`, line: doneLine(tag, status.text) });
     }
   }
+  if (focused) out.push(...queuedNotes(band, seen, keepalive));
   return { notes: out, touched };
 }
 

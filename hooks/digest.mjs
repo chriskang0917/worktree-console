@@ -143,6 +143,7 @@ export function parseTopics(text) {
     const m = plainOf(l).match(HEAD);
     return m ? [{ at: i, label: m[1] ? `第 ${m[1]} 題` : `待決定 ${m[2]}`, sheet: !!m[2], question: m[3].trim() }] : [];
   });
+  if (heads.length === 0) return numberedTopics(lines, text);
   const count = heads.length;
   if (count < 2) return { count, topics: null, settled: [], why: "不到兩題" };
   const container = heads.find((h) => !h.sheet && /批改單/.test(h.question) && heads.some((x) => x.sheet));
@@ -190,10 +191,87 @@ export function parseTopics(text) {
   return { count, topics: why ? null : flat, settled, why };
 }
 
+// `1.`, `1)`, `1、`, `**1.**` or `### 1.` opening an unindented line.
+const NUMBERED = /^(?:#{1,6}\s+)?(\d{1,3})(?:[.)．]\s+|、\s*)(\S.*)$/;
+const ADVICE_LINE = /^(?:[-*+]\s+)?建議\s*[：:]\s*(\S.*)$/;
+const SAID_COUNT = /這\s*(\d+)\s*題/g;
+const indentOf = (raw) => raw.match(/^\s*/)[0].length;
+
+// One numbered item's lines up to its 建議 line: the lines under it, and a, b options when it has them.
+function numberedTopic(n, question, part) {
+  const topic = { label: String(n), numbered: true, question, background: [], options: [], pick: null, advice: null };
+  let optionIndent = -1;
+  for (const raw of part) {
+    const line = plainOf(raw);
+    if (!line || RULER.test(line)) continue;
+    const advice = line.match(ADVICE_LINE);
+    if (advice) {
+      topic.advice = advice[1].trim();
+      topic.pick = line.match(ADVICE)?.[1].toLowerCase() ?? null;
+      break;
+    }
+    const option = line.match(OPTION);
+    if (option) {
+      topic.options.push({ code: option[1].toLowerCase(), lines: [line.replace(/^[-*+]\s+/, "")] });
+      optionIndent = indentOf(raw);
+      continue;
+    }
+    if (topic.options.length && indentOf(raw) > optionIndent) topic.options.at(-1).lines.push(line);
+    else if (!topic.options.length) topic.background.push(line);
+  }
+  return topic;
+}
+
+// A numbered list whose items each carry their own 建議 line; a list without any 建議 line is not questions.
+function numberedTopics(lines, text) {
+  const items = lines.flatMap((raw, at) => {
+    const m = indentOf(raw) < 2 && plainOf(raw).match(NUMBERED);
+    return m ? [{ at, n: Number(m[1]), question: m[2].trim() }] : [];
+  });
+  const runs = [];
+  for (const it of items) {
+    if (it.n === 1) runs.push([it]);
+    else if (runs.at(-1)?.at(-1).n === it.n - 1) runs.at(-1).push(it);
+  }
+  const parsed = runs.map((run) =>
+    run.map((it) => numberedTopic(it.n, it.question, lines.slice(it.at + 1, items[items.indexOf(it) + 1]?.at ?? lines.length))),
+  );
+  const asked = parsed.filter((run) => run.filter((t) => t.advice).length >= 2);
+  if (asked.length === 0) return { count: 0, topics: null, settled: [], why: "不到兩題" };
+  if (asked.length > 1) return { count: Math.max(...asked.map((r) => r.length)), topics: null, settled: [], why: "有兩份以上帶建議的編號清單" };
+  const topics = asked[0];
+  const count = topics.length;
+  const why = (() => {
+    const advised = topics.filter((t) => t.advice).length;
+    if (advised !== count) return `編號清單 ${count} 項，只有 ${advised} 項有建議`;
+    for (const m of String(text ?? "").matchAll(SAID_COUNT)) if (Number(m[1]) !== count) return `原文寫這 ${m[1]} 題，編號清單 ${count} 項`;
+    for (const t of topics) {
+      if (!t.options.length) continue;
+      if (t.options.length < 2) return `第 ${t.label} 項 選項不到兩個`;
+      if (!t.pick) return `第 ${t.label} 項 建議沒指到選項`;
+      if (!t.options.some((o) => o.code === t.pick)) return `第 ${t.label} 項 建議的 ${t.pick} 不在選項裡`;
+    }
+    return null;
+  })();
+  return { count, topics: why ? null : topics, settled: [], why };
+}
+
 // Hard line breaks between lines, as in the recap, so Markdown keeps each on its own row.
 const broken = (lines) => lines.map((l, i, all) => (l && all[i + 1] && !/^\s*$/.test(all[i + 1]) ? `${l}  ` : l));
 
+function numberedSections(topics) {
+  const ask = [ASK_LABEL];
+  for (const t of topics) {
+    const pad = " ".repeat(t.label.length + 2);
+    if (ask.length > 1) ask.push("");
+    ask.push(`${t.label}. ${t.question}`, ...t.background.map((l) => `${pad}${l}`));
+    for (const o of t.options) ask.push(`${pad}- ${o.lines[0]}`, ...o.lines.slice(1).map((l) => `${pad}  ${l}`));
+  }
+  return broken([...ask, "", ADVICE_LABEL, ...topics.map((t) => `${t.label}：${t.advice}`)]);
+}
+
 export function topicSections(parsed) {
+  if (parsed.topics[0]?.numbered) return numberedSections(parsed.topics);
   const ask = [ASK_LABEL];
   if (parsed.settled.length) ask.push(SETTLED, ...parsed.settled);
   for (const t of parsed.topics) {
@@ -222,7 +300,7 @@ export function decideSections(layers) {
 }
 
 const FIXED = new Set([ASK_LABEL, ADVICE_LABEL, SETTLED, WHOLE, NO_ADVICE]);
-const ADVICE_HEAD = /^(?:第 \d+ 題|待決定 \d+|整張單) [a-h](?:：|$)/;
+const ADVICE_HEAD = /^(?:(?:第 \d+ 題|待決定 \d+|整張單) [a-h](?:：|$)|\d{1,3}：|\d{1,3}\.\s)/;
 
 // The printed lines not found word for word in the source once bold, list marks, line breaks and fixed labels are set aside.
 export function unquoted(lines, source) {

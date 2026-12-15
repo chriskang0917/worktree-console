@@ -2670,12 +2670,12 @@ test("watcher 不帶 baseline 啟動：停下紀錄裡沒有的定稿補叫醒�
   }
 });
 
-test("有 mods 時 watcher 不為題目叫醒中控台：題目停下只寫紀錄，做完的停下只印一行；重掛帶相同 baseline 也不輸出重複回報；沒有 mods 照舊整批回報", () => {
+test("有 mods 時 watcher 不印題目回報：排在後面、在等你的題只插一行通知，做完的停下只印一行；重掛帶相同 baseline 也不輸出重複；沒有 mods 照舊整批回報", () => {
   const home = consoleHome({ mods: true });
   const env = { WORKTREE_CONSOLE_HOME: home, WATCH_TIMEOUT_MS: "300" };
   const dir = fake({ mutatePs: stagger });
   const out = run("watch.mjs", ["--baseline", allPanes("busy")], { dir, env });
-  assert.deepEqual(out.lines.filter((l) => !l.startsWith("baseline: ")), ["✅ `release…#2` 已完成：好了。"], out.out);
+  assert.deepEqual(out.lines.filter((l) => !l.startsWith("baseline: ")), ["✅ `release…#2` 已完成：好了。", "💬 `PROJ-102(question)` 等你回應：要我掛一支監看，等它收工或卡住時主動跟你回報嗎？"], out.out);
   assert.ok(!out.out.includes("###"), out.out);
   for (let i = 0; i < 2; i++) {
     const again = run("watch.mjs", ["--baseline", allPanes("busy")], { dir, env });
