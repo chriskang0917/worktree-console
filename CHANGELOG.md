@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.26.2
+
+- fix: show queued questions and numbered question lists in the console conversation
+
 ## 1.26.1
 
 - fix: put stopped questions on the console band within 20 s and print them as question and advice
