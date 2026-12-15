@@ -3,7 +3,7 @@ import path from "node:path";
 import { LABELS, batchSheet, readNames, textStop, textOptionLabels, consoleHome, fillTitle, firstInstruction, lastActivity, needsYou, pendingItems, recycledMark, reportLines, sessionCaption, sessionTag, sessionTranscript } from "./lib.mjs";
 import { isConsoleSession } from "./log.mjs";
 import { readSummary, stopDigest } from "./summary.mjs";
-import { decideSections, digestLayers, digestMarkdown, parseTopics, topicSections, unquoted } from "../../../hooks/digest.mjs";
+import { decideSections, digestLayers, digestMarkdown, hasQuotedContent, parseTopics, topicSections, unquoted } from "../../../hooks/digest.mjs";
 import { verdicts } from "./delegate.mjs";
 import { autoReplyOf, readDelegated } from "./auto-reply.mjs";
 import { sheetLines, sheetProblems, stateOf, tagOf, worktreeOf } from "./review.mjs";
@@ -279,10 +279,11 @@ export function reportWithDigest(row, status, session, { again = false, home = c
   return [...reportLines(row, status, session, { again }), ...reviewAppendix(row, status), ...stopDigestLines(session, { home, now }).lines];
 }
 
-// Two or more questions are lifted from the reply, one from the recap's 要你決定 layer; anything not lifted whole and word for word prints as before.
+// Two or more questions are lifted from the reply, one from the recap's 要你決定 layer; anything not lifted whole and word for word prints as before,
+// and so does a reply with a quote box or fenced code.
 export function focusReport(row, status, session, { home = consoleHome(), now = Date.now() } = {}) {
   const full = () => reportWithDigest(row, status, session, { home, now });
-  if (!session || !textStop(status, session)) return full();
+  if (!session || !textStop(status, session) || hasQuotedContent(status.text)) return full();
   const head = reportLines(row, status, session)[0].replace(/^#+\s*/, "");
   const parsed = parseTopics(status.text);
   let lines = null;
