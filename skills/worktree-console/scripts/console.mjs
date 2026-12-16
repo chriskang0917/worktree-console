@@ -73,6 +73,7 @@ import { usageLines } from "./console-usage.mjs";
 import { forgetWorktree, recordMisjudge, recordWorktree, rememberRepo, repoByName, worktreeHome, worktreeRecords } from "./herdr.mjs";
 import { appWorktreeHome, branchFolder } from "./herdr-app.mjs";
 import { waitingLine } from "./waiting-line.mjs";
+import { itemProblem, layoutFor } from "./layout.mjs";
 import { finishRound, reviewCommand } from "./review-cli.mjs";
 import { SHEET_ANSWER } from "./urgency.mjs";
 import { deliverReview } from "./review-deliver.mjs";
@@ -152,6 +153,8 @@ const { values, positionals } = parseArgs({
     after: { type: "string" },
     prototype: { type: "string" },
     intent: { type: "boolean", default: false },
+    ok: { type: "string", multiple: true, default: [] },
+    self: { type: "string", multiple: true, default: [] },
   },
 });
 
@@ -1449,6 +1452,22 @@ function waitingLineCommand() {
   console.log(waitingLine(rows));
 }
 
+// The part of a console reply under the quoted report when it brings the user one item.
+function layout() {
+  const query = positionals[0];
+  if (!query) fail("用法：console.mjs layout --repo R <代號> [--ok \"<題號>：<具體建議>\"]… [--self \"<題號>：<在問什麼>\"]…");
+  if (!values.ok.length && !values.self.length) fail(`[${query}] 至少要帶一個 --ok 或 --self`);
+  for (const [flag, list] of [["--ok", values.ok], ["--self", values.self]]) {
+    for (const v of list) {
+      const problem = itemProblem(v);
+      if (problem) fail(`[${query}] ${flag}「${v.split(/\r?\n/)[0]}」${problem}`);
+    }
+  }
+  const { rows } = load({ withStage: false, readOnly: true });
+  const lines = layoutFor(rows, query, { ok: values.ok, self: values.self, hits: matchSessions(rows, query), tagOf: sessionTag });
+  for (const line of lines) console.log(line);
+}
+
 function reviewEntry() {
   return reviewCommand(values, positionals, {
     deliver: (wt, r) => {
@@ -1496,6 +1515,7 @@ const commands = {
   stage: stageCommand,
   review: reviewEntry,
   "waiting-line": waitingLineCommand,
+  layout,
   intent,
 };
 const OFFLINE = new Set(["asks", "qa", "report", "focus", "prompt", "prune", "stage", "review"]);

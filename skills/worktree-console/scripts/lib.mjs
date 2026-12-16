@@ -1160,7 +1160,7 @@ function linearTitle(id) {
 
 // Every worktree of every repo the terminal manager knows (plus git-only worktrees of the launch repo), with sessions
 // and ticket ids. Throws when the manager is unreachable, or when the console runs in neither Orca nor herdr.
-export function collect(repoArg = null, { withStage = true, withTitles = false, register = false } = {}) {
+export function collect(repoArg = null, { withStage = true, withTitles = false, register = false, readOnly = false } = {}) {
   const manager = terminals();
   const launch = repoArg ? mainCheckout(realpath(repoArg)) : null;
   const snap = manager.snapshot();
@@ -1229,6 +1229,7 @@ export function collect(repoArg = null, { withStage = true, withTitles = false, 
 
   const data = { repo: launch, main: launch, launchRepo: launchRepo?.name ?? (launch ? path.basename(launch) : null), repos, rows, self, keys, terminals: terminalRows };
   decorate(data, { withStage, withTitles });
+  if (readOnly) return data;
   manager.audit(rows);
   manager.publish?.(data, { register });
   if (register) writeManaged(managedState(data, [...hidden]));
