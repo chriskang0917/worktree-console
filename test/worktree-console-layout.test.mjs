@@ -34,23 +34,36 @@ function advisor(name, events) {
   return dir;
 }
 
-test("layout：版面依序是小標題、空行、兩組、空行、建議行、照這樣回嗎？、空行、其他還在等、下一步；沒有分隔線", () => {
+test("layout：版面依序是小標題、兩組、建議行、照這樣回嗎？、其他還在等、下一步，每行之間空一行；沒有分隔線", () => {
   const lines = layoutLines({ tag: "6923", ok: ["1：用 `fetchOrders`"], self: ["2：要不要合併"], advice: "`[6923]` 建議：a，理由（前例：11/10 你回「a」）", others: ["7001", "ask-x"] });
   assert.deepEqual(lines, [
     "### 📌 6923 要你決定",
     "",
     "`照建議就行`",
+    "",
     "1：用 `fetchOrders`",
+    "",
     "`要你本人回`",
+    "",
     "2：要不要合併",
     "",
     "`[6923]` 建議：a，理由（前例：11/10 你回「a」）",
+    "",
     "照這樣回嗎？",
     "",
     "`其他還在等`：7001、ask-x",
+    "",
     "`下一步`：回 6923 這件",
   ]);
   assert.ok(!lines.some((l) => /---|───/.test(l)));
+});
+
+test("layout：不論帶幾題、有沒有建議行，相鄰兩行不會都有字，markdown 不會把它們併成一段", () => {
+  for (const [ok, self, advice] of [[["1：a", "2：b", "3：c"], [], null], [[], ["1：a", "2：b"], "`[t]` 這題沒有建議"], [["1：a"], ["2：b", "3：c"], "`[t]` 建議：a"]]) {
+    const lines = layoutLines({ tag: "t", ok, self, advice });
+    assert.ok(lines.every((l, i) => i === 0 || !(l && lines[i - 1])), lines.join("\n"));
+    assert.ok(lines.every((l, i) => l || (lines[i - 1] && lines[i + 1])), "不會連續空兩行，頭尾也不空");
+  }
 });
 
 test("layout：沒帶的組整組不印，最後一行永遠是「`下一步`：」開頭", () => {
@@ -126,7 +139,7 @@ test("layout：其他還在等是 waiting-line 等待欄扣掉這個代號，同
 
 // --- Stop hook ---
 
-const LAYOUT = ["### 📌 6923 要你決定", "", "`照建議就行`", "1：用 `fetchOrders`", "", "`[6923]` 這題沒有建議", "照這樣回嗎？", "", "`其他還在等`：無", "`下一步`：回 6923 這件"].join("\n");
+const LAYOUT = layoutLines({ tag: "6923", ok: ["1：用 `fetchOrders`"], advice: "`[6923]` 這題沒有建議" }).join("\n");
 const user = (text) => ({ type: "user", message: { role: "user", content: text } });
 const says = (text) => ({ type: "assistant", message: { content: [{ type: "text", text }] } });
 const runs = (id, command) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } });
@@ -153,6 +166,8 @@ test("layout hook：手寫版面、改字或沒跑 layout 就擋，同一則只�
   assert.ok(check(edited));
   const more = [user("6923 怎樣"), runs("t1", LAYOUT_CMD), result("t1", LAYOUT), says(LAYOUT), runs("t2", "git status"), result("t2", "clean"), says("順便看了 git")];
   assert.ok(check(more), "貼完又呼叫工具、後面接字也擋");
+  const squeezed = [user("6923 怎樣"), runs("t1", LAYOUT_CMD), result("t1", LAYOUT), says(LAYOUT.replace(/\n\n/g, "\n"))];
+  assert.ok(check(squeezed), "照貼時拿掉空行也擋");
   const onlyConfirm = [user("6923 怎樣"), says("照建議送出？\n照這樣回嗎？")];
   assert.ok(check(onlyConfirm), "只有「照這樣回嗎？」也算帶一件");
 });

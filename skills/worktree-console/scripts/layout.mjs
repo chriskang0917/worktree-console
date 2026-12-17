@@ -30,14 +30,14 @@ export function adviceLine(tag, { byPath, target, status, since }) {
   return `\`[${tag}]\` 建議：${p.answer}${reason}（前例：${p.precedentText || "無"}）`;
 }
 
+// Markdown joins adjacent lines into one paragraph, so every item is followed by a blank line.
 export function layoutLines({ tag, ok = [], self = [], advice, others = [] }) {
-  const lines = [`### 📌 ${tag} 要你決定`, ""];
-  if (ok.length) lines.push(OK_TITLE, ...ok);
-  if (self.length) lines.push(SELF_TITLE, ...self);
-  lines.push("");
-  if (advice) lines.push(advice);
-  lines.push(CONFIRM, "", `\`其他還在等\`：${others.length ? others.join("、") : "無"}`, `\`下一步\`：回 ${tag} 這件`);
-  return lines;
+  const items = [`### 📌 ${tag} 要你決定`];
+  if (ok.length) items.push(OK_TITLE, ...ok);
+  if (self.length) items.push(SELF_TITLE, ...self);
+  if (advice) items.push(advice);
+  items.push(CONFIRM, `\`其他還在等\`：${others.length ? others.join("、") : "無"}`, `\`下一步\`：回 ${tag} 這件`);
+  return items.flatMap((item, i) => (i ? ["", item] : [item]));
 }
 
 // Everything `console.mjs layout` prints, from the sessions the waiting line reads.
