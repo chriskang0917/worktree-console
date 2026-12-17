@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.27.1
+
+- fix(console): put a blank line between every item of console.mjs layout
+
 ## 1.27.0
 
 - feat(console): print the one-item reply layout with console.mjs layout and check it in the Stop hook

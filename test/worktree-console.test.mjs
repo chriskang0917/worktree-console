@@ -3741,7 +3741,7 @@ test("SKILL.md 瘦身：每份 references 檔都有人指到，沒有孤兒檔",
   }
 });
 
-test("layout：CLI 依序印小標題、兩組、建議行、照這樣回嗎？、其他還在等與下一步；其他還在等與 waiting-line 同一份資料", () => {
+test("layout：CLI 依序印小標題、兩組、建議行、照這樣回嗎？、其他還在等與下一步，每行之間空一行；其他還在等與 waiting-line 同一份資料", () => {
   const dir = fake();
   const advisor = path.join(tmp, "advisor-none");
   const env = { ADVISOR_HOME: advisor };
@@ -3756,15 +3756,21 @@ test("layout：CLI 依序印小標題、兩組、建議行、照這樣回嗎？�
     `### 📌 ${tag} 要你決定`,
     "",
     "`照建議就行`",
+    "",
     "1：用 `fetchOrders`",
+    "",
     "2：只補單元測試",
+    "",
     "`要你本人回`",
+    "",
     "3：要不要先合併 `main`",
     "",
     `\`[${tag}]\` 這題沒有建議`,
+    "",
     "照這樣回嗎？",
     "",
     `\`其他還在等\`：${others}`,
+    "",
     `\`下一步\`：回 ${tag} 這件`,
   ]);
   assert.ok(!/---|───/.test(r.out));
