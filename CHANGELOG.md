@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.27.2
+
+- fix(console): omit the advice line from console.mjs layout when there is no advice
+
 ## 1.27.1
 
 - fix(console): put a blank line between every item of console.mjs layout
