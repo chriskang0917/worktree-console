@@ -2,6 +2,7 @@ import "./fixtures/isolate-env.mjs";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -3674,9 +3675,10 @@ test("SKILL.md 瘦身：每次都要用的段落留在 SKILL.md，〈硬需求�
   assert.match(states, /階段只有四種：未開工、規劃中、實作中、已推送/);
 });
 
-test("SKILL.md 瘦身：每則回覆第一行貼 waiting-line 的規則在 SKILL.md 的表格外", () => {
+test("SKILL.md 瘦身：帶一件事只貼 layout 輸出的粗體規則在 SKILL.md 的表格外，回覆開頭不再貼 waiting-line", () => {
   const lines = skillText("SKILL.md").split("\n").filter((l) => !l.startsWith("|"));
-  assert.ok(lines.some((l) => l.includes("waiting-line") && l.includes("每則回覆的第一行原樣貼")));
+  assert.ok(lines.some((l) => l.startsWith("**") && l.includes("console.mjs layout") && l.includes("`下一步`") && l.includes("子 session 照舊")));
+  for (const f of ["SKILL.md", ...refFiles().map((g) => `references/${g}`)]) assert.ok(!skillText(f).includes("第一行原樣貼"), f);
 });
 
 test("SKILL.md 瘦身：〈用到才讀〉的觸發詞和檔名在同一列，時機欄不寫子指令", () => {
@@ -3690,12 +3692,12 @@ test("SKILL.md 瘦身：〈用到才讀〉的觸發詞和檔名在同一列，�
 
 test("SKILL.md 瘦身：腳本一覽每個子指令都在 scripts.md，SKILL.md 加 references 記載的子指令和 main 一樣", async () => {
   const lines = skillText("references/scripts.md").split("\n");
-  const subs = ["board", "after-send", "detail", "resolve", "answer", "send", "nickname", "rename", "asks", "qa", "waiting-line", "stage", "review add", "review sheet", "review data"];
+  const subs = ["board", "after-send", "detail", "resolve", "answer", "send", "nickname", "rename", "asks", "qa", "waiting-line", "layout", "stage", "review add", "review sheet", "review data"];
   for (const sub of subs) assert.ok(lines.some((l) => new RegExp(`^\\| \`console\\.mjs ${sub}[ \\\\\`]`).test(l)), `scripts.md 少了 ${sub} 那列`);
   assert.ok(lines.some((l) => l.startsWith("| `node <base>/scripts/involvement.mjs ")));
   assert.ok(lines.some((l) => l.startsWith("| `watch.mjs ")));
   const { documentedSubcommands } = await import("../skills/worktree-console/scripts/console-usage.mjs");
-  const onMain = ["prompt", "board", "archived", "todo", "after-send", "detail", "resolve", "answer", "send", "nickname", "rename", "asks", "qa", "waiting-line", "stage", "review", "reply", "archive", "repo-match", "ask", "ask-tab", "close-check", "close", "focus", "unarchive", "handoff", "open", "start", "move", "misjudge", "await-start", "title", "report", "prune", "intent"];
+  const onMain = ["prompt", "board", "archived", "todo", "after-send", "detail", "resolve", "answer", "send", "nickname", "rename", "asks", "qa", "waiting-line", "layout", "stage", "review", "reply", "archive", "repo-match", "ask", "ask-tab", "close-check", "close", "focus", "unarchive", "handoff", "open", "start", "move", "misjudge", "await-start", "title", "report", "prune", "intent"];
   assert.deepEqual(documentedSubcommands(skillDir).sort(), onMain.sort());
 });
 
@@ -3736,5 +3738,72 @@ test("SKILL.md 瘦身：每份 references 檔都有人指到，沒有孤兒檔",
     const others = ["SKILL.md", ...files.filter((g) => g !== f).map((g) => `references/${g}`)];
     const re = new RegExp(`(?:[\`/]|\\]\\()${f.replace(/[.]/g, "\\.")}`);
     assert.ok(others.some((o) => re.test(skillText(o))), `沒有人指到 ${f}`);
+  }
+});
+
+test("layout：CLI 依序印小標題、兩組、建議行、照這樣回嗎？、其他還在等與下一步；其他還在等與 waiting-line 同一份資料", () => {
+  const dir = fake();
+  const advisor = path.join(tmp, "advisor-none");
+  const env = { ADVISOR_HOME: advisor };
+  const wait = run("console.mjs", ["waiting-line", "--repo", app()], { dir, env }).out;
+  const waiting = /^等待：([^｜]*)/.exec(wait)[1].split("、").filter((t) => t !== "無");
+  assert.ok(waiting.length >= 2, wait);
+  const tag = waiting[0];
+  const r = run("console.mjs", ["layout", "--repo", app(), tag, "--ok", "1：用 `fetchOrders`", "--ok", "2：只補單元測試", "--self", "3：要不要先合併 `main`"], { dir, env });
+  assert.equal(r.code, 0, r.out);
+  const others = waiting.filter((t) => t !== tag).join("、");
+  assert.deepEqual(r.lines, [
+    `### 📌 ${tag} 要你決定`,
+    "",
+    "`照建議就行`",
+    "1：用 `fetchOrders`",
+    "2：只補單元測試",
+    "`要你本人回`",
+    "3：要不要先合併 `main`",
+    "",
+    `\`[${tag}]\` 這題沒有建議`,
+    "照這樣回嗎？",
+    "",
+    `\`其他還在等\`：${others}`,
+    `\`下一步\`：回 ${tag} 這件`,
+  ]);
+  assert.ok(!/---|───/.test(r.out));
+  assert.ok(!fs.existsSync(advisor));
+});
+
+test("layout：沒帶 --ok 或 --self 的組整組不印；兩者都沒帶或值格式不對時 exit 1 印一行原因", () => {
+  const dir = fake();
+  const wait = run("console.mjs", ["waiting-line", "--repo", app()], { dir }).out;
+  const tag = /^等待：([^｜、]*)/.exec(wait)[1];
+  const onlyOk = run("console.mjs", ["layout", "--repo", app(), tag, "--ok", "1：照建議"], { dir });
+  assert.equal(onlyOk.code, 0);
+  assert.ok(onlyOk.lines.includes("`照建議就行`") && !onlyOk.lines.includes("`要你本人回`"));
+  const onlySelf = run("console.mjs", ["layout", "--repo", app(), tag, "--self", "1：要不要合併"], { dir });
+  assert.equal(onlySelf.code, 0);
+  assert.ok(!onlySelf.lines.includes("`照建議就行`") && onlySelf.lines.includes("`要你本人回`"));
+  assert.ok(onlySelf.lines.includes("照這樣回嗎？"));
+  assert.match(onlySelf.lines.at(-1), /^`下一步`：/);
+  for (const args of [[], ["--ok", "沒有題號"], ["--ok", "1：兩行\n第二行"], ["--self", "# 1：標題"], ["--ok", "> 1：引用"], ["--ok", "| 1：表格"], ["--self", "`1`：程式碼"]]) {
+    const r = run("console.mjs", ["layout", "--repo", app(), tag, ...args], { dir });
+    assert.equal(r.code, 1, JSON.stringify(args));
+    assert.equal(r.lines.length, 1, r.out);
+    assert.doesNotMatch(r.out, /未知指令/);
+  }
+});
+
+test("layout：沒有 ~/.advisor 或預測檔壞掉時照樣印完版面、exit 0，也不寫中控台設定目錄與 advisor 資料夾", () => {
+  const dir = fake();
+  const home = path.join(tmp, "home");
+  const tag = /^等待：([^｜、]*)/.exec(run("console.mjs", ["waiting-line", "--repo", app()], { dir }).out)[1];
+  const snapshot = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { recursive: true }).sort().map((f) => { const p = path.join(d, f); return fs.statSync(p).isFile() ? `${f}:${crypto.createHash("sha1").update(fs.readFileSync(p)).digest("hex")}` : f; }) : null);
+  const broken = path.join(tmp, "advisor-broken");
+  fs.mkdirSync(broken, { recursive: true });
+  fs.writeFileSync(path.join(broken, "predictions.jsonl"), "{not json\n");
+  for (const advisor of [path.join(tmp, "advisor-missing"), broken]) {
+    const before = [snapshot(home), snapshot(advisor)];
+    const r = run("console.mjs", ["layout", "--repo", app(), tag, "--ok", "1：照建議"], { dir, env: { ADVISOR_HOME: advisor } });
+    assert.equal(r.code, 0, r.out);
+    assert.ok(r.lines.includes(`\`[${tag}]\` 這題沒有建議`));
+    assert.deepEqual([snapshot(home), snapshot(advisor)], before);
   }
 });

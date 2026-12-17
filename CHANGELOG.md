@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.27.0
+
+- feat(console): print the one-item reply layout with console.mjs layout and check it in the Stop hook
+
 ## 1.26.3
 
 - fix: keep the reply when a stop quotes a draft or code in /focus-show
