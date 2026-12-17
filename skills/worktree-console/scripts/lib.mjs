@@ -866,6 +866,13 @@ function goalTranscript(handle, worktreePath, prompt) {
   }
 }
 
+const PASTE_TAG = /<\/?pasted_content\b[^>]*>/g;
+
+// Claude Code stores a long instruction wrapped in <pasted_content> tags.
+export function promptStarts(instruction, expect) {
+  return String(instruction ?? "").replace(PASTE_TAG, "").trim().startsWith(expect);
+}
+
 // Whether the session read prompt.md (Read or Bash) after the instruction that starts with `expect`.
 export function promptReadAfter(file, expect) {
   let entries;
@@ -874,7 +881,7 @@ export function promptReadAfter(file, expect) {
   } catch {
     return false;
   }
-  const start = entries.findIndex((e) => instructionText(e)?.startsWith(expect));
+  const start = entries.findIndex((e) => promptStarts(instructionText(e), expect));
   if (start < 0) return false;
   return entries.slice(start + 1).some((e) => {
     const content = e.type === "assistant" ? e.message?.content : null;

@@ -19,6 +19,7 @@ import {
   consoleHome,
   deliveryVerdict,
   promptHolds,
+  promptStarts,
   fillTitle,
   git,
   gitFacts,
@@ -582,7 +583,7 @@ async function waitStart(target, expect, interview = false) {
     }
     const row = data.rows.find((r) => r.path === target);
     if (row) label = row.label;
-    const agent = row?.agents.find((a) => (a.prompt || "").startsWith(expect));
+    const agent = row?.agents.find((a) => promptStarts(a.prompt, expect));
     if (agent && agent.state !== "idle") started = true;
     const screen = row?.handles[0] ? screenText(row.handles[0].handle) : "";
     if (!started && TRUST.test(screen)) reason = "卡在 trust 對話框";
