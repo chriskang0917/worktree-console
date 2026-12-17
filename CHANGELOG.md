@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.27.3
+
+- fix(console): count a long first instruction stored as pasted content as started in await-start
+
 ## 1.27.2
 
 - fix(console): omit the advice line from console.mjs layout when there is no advice

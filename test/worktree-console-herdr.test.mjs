@@ -1069,6 +1069,19 @@ test("同一輪「講一段 → 跑工具 → 再講一段」：回報包含上�
   assert.doesNotMatch(detail, /舊回覆/);
 });
 
+test("await-start：很長的首則指令在對話紀錄裡被包成貼上內容，仍算已開工（含 --interview）", () => {
+  const long = `PROJ-201 訪談${"很長的需求說明，".repeat(200)}`;
+  const pasted = user(`\n\n<pasted_content id="ab12">\n${long}\n</pasted_content id="ab12">\n`);
+  const go = (entries, extra = []) => {
+    const w = world([{ cwd: wt("proj-201-menu"), status: "working", session: "s" }], { transcripts: { s: { cwd: wt("proj-201-menu"), entries } } });
+    return w.run(["await-start", "--path", wt("proj-201-menu"), "--expect", Array.from(long).slice(0, 40).join(""), "--timeout", "0", ...extra]);
+  };
+  const plain = go([pasted, call("t1", "Bash", { command: "git status" })]);
+  assert.deepEqual([plain.code, plain.out], [0, "[PROJ-201] 已開工"]);
+  const interview = go([pasted, call("t1", "Read", { file_path: "/Users/x/.config/worktree-console/prompt.md" })], ["--interview"]);
+  assert.deepEqual([interview.code, interview.out], [0, "[PROJ-201] 已開工"]);
+});
+
 test("await-start --interview：herdr 讀 transcript 判定讀了 prompt.md、逾時與訪談未啟動", () => {
   const go = (status, entries) => {
     const w = world([{ cwd: wt("proj-201-menu"), status, session: "s" }], { transcripts: { s: { cwd: wt("proj-201-menu"), entries } } });
