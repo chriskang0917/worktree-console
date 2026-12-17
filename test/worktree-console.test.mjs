@@ -3741,7 +3741,7 @@ test("SKILL.md 瘦身：每份 references 檔都有人指到，沒有孤兒檔",
   }
 });
 
-test("layout：CLI 依序印小標題、兩組、建議行、照這樣回嗎？、其他還在等與下一步，每行之間空一行；其他還在等與 waiting-line 同一份資料", () => {
+test("layout：CLI 依序印小標題、兩組、照這樣回嗎？、其他還在等與下一步，每行之間空一行；其他還在等與 waiting-line 同一份資料", () => {
   const dir = fake();
   const advisor = path.join(tmp, "advisor-none");
   const env = { ADVISOR_HOME: advisor };
@@ -3764,8 +3764,6 @@ test("layout：CLI 依序印小標題、兩組、建議行、照這樣回嗎？�
     "`要你本人回`",
     "",
     "3：要不要先合併 `main`",
-    "",
-    `\`[${tag}]\` 這題沒有建議`,
     "",
     "照這樣回嗎？",
     "",
@@ -3809,7 +3807,7 @@ test("layout：沒有 ~/.advisor 或預測檔壞掉時照樣印完版面、exit 
     const before = [snapshot(home), snapshot(advisor)];
     const r = run("console.mjs", ["layout", "--repo", app(), tag, "--ok", "1：照建議"], { dir, env: { ADVISOR_HOME: advisor } });
     assert.equal(r.code, 0, r.out);
-    assert.ok(r.lines.includes(`\`[${tag}]\` 這題沒有建議`));
+    assert.ok(!r.out.includes("沒有建議"), r.out);
     assert.deepEqual([snapshot(home), snapshot(advisor)], before);
   }
 });

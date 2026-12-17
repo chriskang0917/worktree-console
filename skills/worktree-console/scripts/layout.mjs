@@ -21,11 +21,11 @@ export function othersWaiting(line, exclude) {
   return cell === "無" ? [] : cell.split("、").filter((t) => !exclude.has(t));
 }
 
-// The advisor's line for this stop: ready, none (pending, failed, no ~/.advisor), or null for a 🔐 stop.
+// The advisor's line for this stop, or null when it has no ready prediction or the stop is 🔐.
 export function adviceLine(tag, { byPath, target, status, since }) {
   if (status?.kind === "permission") return null;
   const p = byPath && target ? latestFor(byPath, target, since) : null;
-  if (p?.status !== "ready" || !p.answer) return `\`[${tag}]\` 這題沒有建議`;
+  if (p?.status !== "ready" || !p.answer) return null;
   const reason = p.reason ? `，${p.reason}` : "";
   return `\`[${tag}]\` 建議：${p.answer}${reason}（前例：${p.precedentText || "無"}）`;
 }

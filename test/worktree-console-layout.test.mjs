@@ -59,7 +59,7 @@ test("layout：版面依序是小標題、兩組、建議行、照這樣回嗎�
 });
 
 test("layout：不論帶幾題、有沒有建議行，相鄰兩行不會都有字，markdown 不會把它們併成一段", () => {
-  for (const [ok, self, advice] of [[["1：a", "2：b", "3：c"], [], null], [[], ["1：a", "2：b"], "`[t]` 這題沒有建議"], [["1：a"], ["2：b", "3：c"], "`[t]` 建議：a"]]) {
+  for (const [ok, self, advice] of [[["1：a", "2：b", "3：c"], [], null], [[], ["1：a", "2：b"], null], [["1：a"], ["2：b", "3：c"], "`[t]` 建議：a"]]) {
     const lines = layoutLines({ tag: "t", ok, self, advice });
     assert.ok(lines.every((l, i) => i === 0 || !(l && lines[i - 1])), lines.join("\n"));
     assert.ok(lines.every((l, i) => l || (lines[i - 1] && lines[i + 1])), "不會連續空兩行，頭尾也不空");
@@ -81,7 +81,7 @@ test("layout：值要是「<數字>：」開頭的一行，不以 #、>、|、` 
   for (const bad of ["沒有題號", "1:半形冒號", "1：", "1：兩行\n第二行", "# 1：標題", "> 1：引用", "| 1：表格", "`1`：程式碼", " #1：前面有空白"]) assert.ok(itemProblem(bad), bad);
 });
 
-test("layout：建議行讀這次停下的 advisor 預測，只有開頭代號是行內程式碼；沒好、失敗、沒有資料夾印沒有建議；🔐 不印", () => {
+test("layout：建議行讀這次停下的 advisor 預測，只有開頭代號是行內程式碼；沒好、失敗、沒有資料夾或 🔐 都不印", () => {
   const now = Date.now();
   const at = new Date(now - 5_000).toISOString();
   const home = advisor("ready", [
@@ -95,9 +95,9 @@ test("layout：建議行讀這次停下的 advisor 預測，只有開頭代號�
   const byPath = loadAdvice(home, now);
   const waiting = { kind: "waiting" };
   assert.equal(adviceLine("a", { byPath, target: "/wt/a", status: waiting, since: now - 10_000 }), "`[a]` 建議：a，他常照建議（前例：12/12 你回「a」）");
-  assert.equal(adviceLine("b", { byPath, target: "/wt/b", status: waiting, since: now - 10_000 }), "`[b]` 這題沒有建議");
-  assert.equal(adviceLine("c", { byPath, target: "/wt/c", status: waiting, since: now - 10_000 }), "`[c]` 這題沒有建議");
-  assert.equal(adviceLine("a", { byPath: loadAdvice(path.join(tmp, "missing"), now), target: "/wt/a", status: waiting, since: now }), "`[a]` 這題沒有建議");
+  assert.equal(adviceLine("b", { byPath, target: "/wt/b", status: waiting, since: now - 10_000 }), null);
+  assert.equal(adviceLine("c", { byPath, target: "/wt/c", status: waiting, since: now - 10_000 }), null);
+  assert.equal(adviceLine("a", { byPath: loadAdvice(path.join(tmp, "missing"), now), target: "/wt/a", status: waiting, since: now }), null);
   assert.equal(adviceLine("a", { byPath, target: "/wt/a", status: { kind: "permission" }, since: now - 10_000 }), null);
   const rows = [row("a", session("k-a", "permission"), "/wt/a")];
   const lines = layoutFor(rows, "a", { ok: ["1：允許"], self: [], hits: hitsOf(rows, "a"), tagOf, home, line: lineOf(rows) });
@@ -139,7 +139,7 @@ test("layout：其他還在等是 waiting-line 等待欄扣掉這個代號，同
 
 // --- Stop hook ---
 
-const LAYOUT = layoutLines({ tag: "6923", ok: ["1：用 `fetchOrders`"], advice: "`[6923]` 這題沒有建議" }).join("\n");
+const LAYOUT = layoutLines({ tag: "6923", ok: ["1：用 `fetchOrders`"], advice: null }).join("\n");
 const user = (text) => ({ type: "user", message: { role: "user", content: text } });
 const says = (text) => ({ type: "assistant", message: { content: [{ type: "text", text }] } });
 const runs = (id, command) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } });
