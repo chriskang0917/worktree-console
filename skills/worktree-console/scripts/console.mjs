@@ -69,16 +69,15 @@ import { KINDS, clearIntents, closeVerdict, intentNow, intentOf, readIntents, sa
 import { judgedStatus } from "./waiting-line.mjs";
 import { asksReport } from "./asks.mjs";
 import { qaLines } from "./qa.mjs";
-import { consoleSessionOk, focusOwnerOk, focusPayload, focusPick, focusReplied, focusSkip, holdForDigest, loadFocus, markReported, modsActive, saveFocus, saveTitles, syncFocus, waitLine } from "./focus.mjs";
+import { attachedItems, consoleSessionOk, focusOwnerOk, focusPayload, focusPick, focusReplied, focusSkip, holdForDigest, loadFocus, markReported, modsActive, saveFocus, saveTitles, syncFocus, waitLine } from "./focus.mjs";
 import { usageLines } from "./console-usage.mjs";
 import { forgetWorktree, recordMisjudge, recordWorktree, rememberRepo, repoByName, worktreeHome, worktreeRecords } from "./herdr.mjs";
 import { appWorktreeHome, branchFolder } from "./herdr-app.mjs";
 import { waitingLine } from "./waiting-line.mjs";
 import { itemProblem, layoutFor } from "./layout.mjs";
-import { finishRound, reviewCommand } from "./review-cli.mjs";
+import { passShown, reviewCommand } from "./review-cli.mjs";
 import { SHEET_ANSWER } from "./urgency.mjs";
-import { deliverReview } from "./review-deliver.mjs";
-import { stateOf, worktreeOf } from "./review.mjs";
+import { deliverNow } from "./review-deliver.mjs";
 import { sheetPath } from "./urgency.mjs";
 import { alreadyIn } from "./git-scene.mjs";
 import { maybeTerminals, runOrca, terminals } from "./terminals.mjs";
@@ -142,6 +141,16 @@ const { values, positionals } = parseArgs({
     plan: { type: "string" },
     basis: { type: "string" },
     source: { type: "string" },
+    quote: { type: "string" },
+    type: { type: "string" },
+    undo: { type: "string" },
+    stake: { type: "string" },
+    why: { type: "string" },
+    then: { type: "string" },
+    else: { type: "string" },
+    void: { type: "string" },
+    tier: { type: "string" },
+    cell: { type: "string" },
     impact: { type: "string" },
     by: { type: "string" },
     stop: { type: "string" },
@@ -989,14 +998,15 @@ async function reply() {
   return answerSession(item.row, item.session, said);
 }
 
-// A define-goal or lean dev-flow batch sheet is this ticket's pre-implementation review: the user's own reply to it also closes the review sheet sent along.
+// The user's own reply to a batch sheet passes the review items printed under it, and no others.
 function closeSheetReview(item, said) {
-  if (item.kind !== "text" || !batchSheet(item.session.status.text ?? "") || said.startsWith(SHEET_ANSWER)) return;
-  if (sheetPath(item.row, item.session.status.text ?? "") === "full") return;
+  const { row, session } = item;
+  if (item.kind !== "text" || !batchSheet(session.status.text ?? "") || said.startsWith(SHEET_ANSWER)) return;
+  const shown = attachedItems(row, session.status, session);
+  if (!shown) return;
   delivered.push(() => {
     try {
-      const wt = worktreeOf(item.row.path);
-      if (wt && stateOf(wt).open.length > 0) finishRound(wt, { by: "reply", passAll: true });
+      passShown(shown.wt, shown.open.map((x) => x.n));
     } catch {}
   });
 }
@@ -1446,7 +1456,6 @@ function asks() {
   for (const l of lines) console.log(l);
 }
 
-// `review`: the records need no terminal; only `done` loads the sessions to send the result back.
 // The one line every console reply opens with: who waits on the user, who works on an answer sent for them, who runs.
 function waitingLineCommand() {
   const { rows } = load({});
@@ -1469,11 +1478,12 @@ function layout() {
   for (const line of lines) console.log(line);
 }
 
+// `review`: the records need no terminal; only `done` loads the sessions to send the result back.
 function reviewEntry() {
   return reviewCommand(values, positionals, {
-    deliver: (wt, r) => {
+    deliver: (wt) => {
       const { rows } = load({}, { repoOptional: true });
-      return deliverReview(rows, wt.path, r.message, r.sessions);
+      return deliverNow(rows, wt.path);
     },
   });
 }

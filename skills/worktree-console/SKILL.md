@@ -51,6 +51,7 @@ node <base>/scripts/watch.mjs [--baseline "<上一輪最後一行 baseline: 後�
   - `[<代號>] 已完成且已合併：照你說的關閉`、`[<代號>] 已完成但…：先不關`、定稿回報下的 `[<代號>] 你說過開工：直接交棒`：照〈記下「合併並關閉」與「開工」〉處理。
   - `[<暱稱>] 未移除：…`：使用者關掉暫存 worktree 最後一個分頁，但它有未 commit 改動或有 commit 所以沒自動移除（見 `references/ask.md`），只原樣貼這一行，不當待處理、不貼看板，帶 baseline 重掛。
   - `[票號] 已自動交棒（context N%）`、`[票號] 已自動交棒（快取將到期）`、`[票號] 已交棒（手動）`、`[票號] 自動交棒失敗：…`：子 session 換手的結果（見 `handoff` skill 與 `keepalive.md`〈快取續命〉），只原樣貼這一行，不當待處理、不貼看板，帶 baseline 重掛。`[票號] 續命時沒照指示只回「收到」…` 一行同樣處理。
+  - `今天要審 N 件（M 個 session）：<網址>`：每日審核頁已經打開，只原樣貼這一行、不列各件內容、不貼看板，帶 baseline 重掛。
   - `[試營運] 到期，報告：<路徑>`：試營運到期（`automation.json` 的 `trial.until` 當天或之後、這一期還沒有報告），watcher 已用 advisor 的 `trial-report --final` 產生報告。照中控台 prompt〈中控台〉一段的試營運規則處理（內建版 `<base>/references/prompt.md` 與 repo 的 `templates/prompt.md` 都有寫；自訂版沒寫就只原樣貼這一行），不貼看板，帶 baseline 重掛。開始滿 7 天時 watcher 另寫一份期中報告 `~/.advisor/reports/trial-<到期日>-midterm.md`，不印、不叫醒中控台。沒有 `automation.json`、沒裝 advisor 或產報告失敗時 watcher 什麼都不做。
   - 沒有任何輸出就結束（被另一個中控台接手停掉）：**不重掛**，回一行「監看已交給另一個中控台」。
   - 收到 watcher 背景工作被停掉的通知（task-notification 狀態 `stopped`，或寫「didn't finish before the previous session ended」，常見於中控台的 Claude Code session 重啟）：不問使用者，直接帶最後一次的 `baseline:` 加 `--takeover` 重掛；手上沒有 baseline 時只加 `--takeover`。
@@ -102,7 +103,8 @@ watcher（或 `intent`）印出這幾行時：
 | 「問：<問題>」、「問 <repo>：<問題>」、「<代號> 問：<問題>」，或開頭那個字像 repo 名稱（3 個字元以上）且不是中控台指令（〈問問題〉） | `ask.md` |
 | 對話出現 `/focus-show` 的輸出，或 `after-send` 印出 `等 <代號> 回應中…`（〈專注模式〉） | `focus.md` |
 | 要查某個子指令的參數或輸出格式；使用者問「問了幾次」「問過什麼、怎麼回的」或要看涉入佔比；代號帶 `#n`、不同 repo 代號撞名；要找是哪個 💤 閒置 session、看板為什麼截短（〈腳本一覽〉） | `scripts.md` |
-| 子 session 被攔截點擋下、批改單或原型確認要接審核單、使用者說「<代號> 審核」或改審核單的某一件（〈實作前審核〉） | `review.md` |
+| 「開審核頁」；子 session 被攔截點擋下、批改單或原型確認要接審核單、使用者說「<代號> 審核」或改審核單的某一件、要看審核的數字（〈實作前審核〉） | `review.md` |
+| 使用者問某件為什麼要審、為什麼沒問他，或哪類題會代回 | `review-tiers.md` |
 | 帶一件事給使用者（watcher 回報的 💬、選單題或 ⏸ 貼完之後，或使用者回完一件要帶下一件）（〈一次帶一件〉） | `layout.md` |
 | 輸出出現 `待取暱稱：`、開工或開暫存 session 時給了名稱、「<代號> 改名 <名稱>」（〈名稱〉） | `naming.md` |
 | 回報出現續命、`已自動交棒（快取將到期）` 的行，或看板、待回覆清單出現「♻️」（〈快取續命〉） | `keepalive.md` |

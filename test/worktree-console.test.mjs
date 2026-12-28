@@ -3560,7 +3560,7 @@ test("試營運期中：開始第 7 天起只寫一次期中報告，不印、�
 
 const reviewMod = await import("../skills/worktree-console/scripts/review.mjs");
 const QWT = () => fs.realpathSync(wt("chris-proj-102-question"));
-const reviewAdd = (question = "先做哪個畫面？", extra = {}) => reviewMod.addItem(reviewMod.worktreeOf(QWT()), { question, plan: "先改畫面", basis: { kind: "none", note: "" }, impact: "訂單頁", by: "advisor", stop: "x", ...extra });
+const reviewAdd = (question = "先做哪個畫面？", extra = {}) => reviewMod.append(reviewMod.worktreeOf(QWT()), { event: "add", at: "2026-09-01T00:00:00.000Z", n: 1, tier: "daily", tierWhy: "", kind: "decision", question, plan: "先改畫面", basis: { kind: "none", note: "" }, impact: "訂單頁", by: "advisor", stop: "x", ...extra });
 const clearReviews = () => fs.rmSync(path.join(tmp, "log", "reviews"), { recursive: true, force: true });
 
 test("reply --only：只送給這個代號的題目，找不到就失敗、什麼都不送，不退回送給橫條那題", () => {
@@ -3578,7 +3578,7 @@ test("reply --only：只送給這個代號的題目，找不到就失敗、什�
   assert.equal(busy.code, 1, "不在等你的 session 也不送");
 });
 
-test("define-goal 與前端精簡路徑的批改單：回報後面接上審核單；使用者回單時 reply 送出的同時把審核單記成審完、寫入已審標記", () => {
+test("define-goal 與前端精簡路徑的批改單：回報後面接上審核單；使用者回單時 reply 送出的同時只通過附在那則訊息裡的件", () => {
   clearReviews();
   reviewAdd();
   const env = () => ({ WORKTREE_CONSOLE_HOME: consoleHome({ mods: true }), SEND_CHECK_MS: "0", SEND_CHECK_TRIES: "1" });
@@ -3592,8 +3592,19 @@ test("define-goal 與前端精簡路徑的批改單：回報後面接上審核�
   const sent = run("console.mjs", ["reply", "--repo", app(), "--", "a"], { dir, env: env() });
   assert.equal(sent.lines[0], "[PROJ-102(question)] 已送出", sent.out + sent.err);
   const st = reviewMod.stateOf(reviewMod.worktreeOf(QWT()));
-  assert.ok(st.approved, "寫入已審標記");
-  assert.equal(st.open.length, 0, "審核單記成審完");
+  assert.equal(st.open.length, 0, "附上的那件通過、結案");
+  assert.equal(st.items[0].status, "passed");
+  clearReviews();
+  reviewAdd();
+  reviewAdd("只列清單的題？", { n: 2, by: "child", tier: "list" });
+  reviewAdd("停下之後才記的必問？", { n: 3, by: "child", tier: "must", at: new Date().toISOString() });
+  const later = replyWorld(SPLIT_SHEET, "a");
+  const printed = focusRun(later, env()).sessions.find((s) => s.tag === "PROJ-102(question)").report;
+  assert.ok(printed.includes("先做哪個畫面？") && !printed.includes("停下之後才記的必問？"));
+  run("console.mjs", ["reply", "--repo", app(), "--", "a"], { dir: later, env: env() });
+  const now = reviewMod.stateOf(reviewMod.worktreeOf(QWT()));
+  assert.deepEqual(now.items.map((x) => x.status), ["passed", "pending", "pending"], "沒附的必問仍待審，只列清單的不記成通過");
+  assert.deepEqual(now.open.map((x) => x.n), [3]);
   clearReviews();
 });
 
@@ -3605,7 +3616,7 @@ test("前端完整路徑（走完整）的批改單不接審核單、回單也�
   const card = focusRun(full, env()).sessions.find((s) => s.tag === "PROJ-102(question)");
   assert.ok(!card.report.includes("審核單："));
   run("console.mjs", ["reply", "--repo", app(), "--", "a"], { dir: full, env: env() });
-  assert.equal(reviewMod.stateOf(reviewMod.worktreeOf(QWT())).approved, null);
+  assert.equal(reviewMod.stateOf(reviewMod.worktreeOf(QWT())).open.length, 1, "沒附就不通過");
   const live = replyWorld("第一版原型開好了：http://127.0.0.1:5173/prototype.html\n\n點元件直接改，說「定稿」才進審核。", "x");
   const liveCard = focusRun(live, env()).sessions.find((s) => s.tag === "PROJ-102(question)");
   assert.match(liveCard.report, /審核單：PROJ-102/);

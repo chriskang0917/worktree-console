@@ -44,6 +44,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "mcp__.*(merge|pull_request|ready|_pr|_mr).*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/review-gate.mjs\" pre-tool-use",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PostToolUse": [

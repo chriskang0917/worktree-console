@@ -288,7 +288,7 @@ test("審核結果回送找不到交棒鏈（超過 24 小時、或 dev-flow 自
   assert.equal(targetSession(w.rows, w.dir, ["s-gone"], { events: [], now: NOW, idOf }).s, w.session, "沒有交棒鏈");
 });
 
-test("整張審核單審完，不論有沒有改，一律送一則開頭「（中控台自動訊息，不是使用者的新指令）」的「審核完成：N 件通過、M 件已改，請重跑剛才被擋的指令」，有改的件一起附上；通過算猜中、改了算猜錯寫回 advisor", async () => {
+test("整張審核單審完，不論有沒有改，一律送一則開頭「（中控台自動訊息，不是使用者的新指令）」的「審核完成：N 件通過、M 件調整」，調整的件一起附上；通過算猜中、改了算猜錯寫回 advisor", async () => {
   const { finishRound } = await import("../skills/worktree-console/scripts/review-cli.mjs");
   const w = world();
   const adv = advisor({ path: w.dir });
@@ -298,40 +298,42 @@ test("整張審核單審完，不論有沒有改，一律送一則開頭「（�
   append(wt, { event: "pass", n: 1 });
   append(wt, { event: "edit", n: 2, to: "改用實線" });
   const r = finishRound(wt);
-  assert.equal(r.message, "（中控台自動訊息，不是使用者的新指令）審核完成：1 件通過、1 件已改，請重跑剛才被擋的指令\n\n已改的件：\n2. 二？：改成 改用實線");
+  assert.equal(r.message, "（中控台自動訊息，不是使用者的新指令）審核完成：1 件通過、1 件調整，照調整的內容改完再繼續\n\n調整的件：\n2. 二？：調整為 改用實線");
   // advisor.mjs watcherText: the tab-answer hook skips prompts starting 「（中控台自動」.
   assert.match(r.message, /^（中控台自動/);
-  assert.ok(stateOf(wt).approved);
   assert.deepEqual(adv.calls().filter((c) => c.startsWith("verdict")), ["verdict --prediction pa --hit yes", "verdict --prediction pb --hit no"]);
   addItem(wt, { question: "三？", plan: "x", basis: { kind: "none", note: "" }, impact: "y", by: "advisor", stop: "s" });
   append(wt, { event: "pass", n: 3 });
-  assert.equal(finishRound(wt).message, "（中控台自動訊息，不是使用者的新指令）審核完成：1 件通過、0 件已改，請重跑剛才被擋的指令", "沒有改也送");
+  assert.equal(finishRound(wt).message, "（中控台自動訊息，不是使用者的新指令）審核完成：1 件通過、0 件調整，可以繼續", "沒有改也送");
 });
 
-test("draft PR／MR 開好後，把審核單的 Markdown 版與實作階段的代回補進說明一次，和「請先看」合成一份", async () => {
+test("draft PR／MR 的「請先看」列出每件只列清單與審過的件，寫明選了什麼、為什麼沒問；內容變了就改同一段，不重貼", async () => {
   const { mergeBody, prNoteStep, resetChecks } = await import("../skills/worktree-console/scripts/pr-note.mjs");
   const { addItem } = await import("../skills/worktree-console/scripts/review.mjs");
   const w = world();
   const wt = worktreeOf(w.dir);
-  addItem(wt, { question: "規劃時的題？", plan: "照做", basis: { kind: "none", note: "" }, impact: "a", by: "advisor", stop: "s" });
-  append(wt, { event: "pass", n: 1 });
-  append(wt, { event: "done" });
-  append(wt, { event: "approved" });
-  addItem(wt, { question: "實作時的題？", plan: "照做", basis: { kind: "precedent", source: "AGENTS.md" }, impact: "b", by: "child", stop: "s" });
-  const body = "## 目標\n\nx\n\n## 請先看\n\n- ⚠️ 推測的決定 A\n\n## Summary\n\ny\n";
+  const child = { basis: { kind: "none", note: "" }, by: "child", stop: "s", undo: "easy", stake: "low", why: "a", then: "b", else: "c" };
+  addItem(wt, { ...child, question: "測試放哪？", plan: "放原本的資料夾", impact: "a", type: "test" });
+  addItem(wt, { ...child, question: "檔名帶日期嗎？", plan: "帶", impact: "a", type: "scope" });
+  append(wt, { event: "pass", n: 2 });
+  let body = "## 目標\n\nx\n\n## 請先看\n\n- ⚠️ 推測的決定 A\n\n## Summary\n\ny\n";
   const updates = [];
-  const find = () => ({ label: "PR #9", body, update: (b) => (updates.push(b), true) });
+  const find = () => ({ label: "PR #9", body, update: (b) => (updates.push(b), (body = b), true) });
   resetChecks();
-  assert.deepEqual(prNoteStep(w.rows, { now: NOW, find }), ["[demo] 已把審核單補進 PR #9 的說明"]);
+  assert.deepEqual(prNoteStep(w.rows, { now: NOW, find }), ["[demo] 已把決定清單補進 PR #9 的說明"]);
   const out = updates[0];
   assert.equal(out.match(/請先看/g).length, 1, "合成一份");
   const section = out.slice(out.indexOf("## 請先看"), out.indexOf("## Summary"));
   assert.match(section, /推測的決定 A/);
-  assert.match(section, /實作前審核[\s\S]*規劃時的題？（通過）/);
-  assert.match(section, /實作階段的代回[\s\S]*實作時的題？（待審）/);
+  assert.match(section, /^- 測試放哪？：放原本的資料夾（沒問的原因：測試）$/m);
+  assert.match(section, /^- 檔名帶日期嗎？：帶（已審）$/m);
   resetChecks();
-  assert.deepEqual(prNoteStep(w.rows, { now: NOW + 3600_000, find }), [], "只補一次");
-  assert.equal(updates.length, 1);
+  assert.deepEqual(prNoteStep(w.rows, { now: NOW + 3600_000, find }), [], "沒變就不改");
+  addItem(wt, { ...child, question: "commit 拆幾個？", plan: "一個", impact: "a", type: "git" });
+  resetChecks();
+  assert.equal(prNoteStep(w.rows, { now: NOW + 7200_000, find }).length, 1);
+  assert.equal(body.match(/測試放哪？/g).length, 1, "換掉同一段");
+  assert.match(body, /commit 拆幾個？：一個（沒問的原因：git 流程）[\s\S]*## Summary/);
   assert.match(mergeBody("只有內文", ["- x"]), /^只有內文\n\n## 請先看\n\n- x\n$/);
 });
 

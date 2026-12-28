@@ -38,19 +38,20 @@ function repo(branch = "feat/demo-card") {
 
 const env = () => ({ ...process.env });
 const cli = (cwd, ...args) => spawnSync(process.execPath, [CONSOLE, "review", ...args], { cwd, encoding: "utf8", env: env() });
-const good = ["--question", "卡片進度條在 46 欄時要先讓出什麼？", "--plan", "先縮短進度條。", "--basis", "沒有前例", "--impact", "焦點面板的卡片第一行。", "--by", "advisor", "--stop", "規劃 第 3 題"];
+const good = ["--question", "卡片進度條在 46 欄時要先讓出什麼？", "--plan", "先縮短進度條。", "--basis", "沒有前例", "--impact", "焦點面板的卡片第一行。", "--type", "data", "--undo", "hard", "--stake", "low", "--why", "卡片第一行放不下所有東西。", "--then", "進度條變短。", "--else", "先縮標題。標題會看不完。", "--stop", "規劃 第 3 題"];
+const facts = ["--type", "scope", "--undo", "easy", "--stake", "low", "--why", "做到這裡。", "--then", "會這樣。", "--else", "換別的。會那樣。", "--stop", "x"];
 const add = (cwd, extra = []) => cli(cwd, "add", ...good, ...extra);
 
 test("review add 寫進 reviews/<repo>/<branch>/review.jsonl，欄位齊全；狀態變更另寫一行、不改舊行", () => {
   const { dir } = repo();
   const r = add(dir, ["--session", "s1", "--ticket", "SARA-1"]);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /已記下審核第 1 件/);
+  assert.match(r.stdout, /已記下第 1 件：要先審才能動工/);
   const file = path.join(tmp, "log", "reviews", path.basename(dir), "feat", "demo-card", "review.jsonl");
   const first = fs.readFileSync(file, "utf8");
   const line = JSON.parse(first);
   for (const k of ["n", "at", "repo", "branch", "ticket", "path", "session", "question", "plan", "basis", "impact", "by", "stop"]) assert.ok(k in line, k);
-  assert.deepEqual([line.n, line.repo, line.branch, line.ticket, line.session, line.by, line.basis.kind], [1, path.basename(dir), "feat/demo-card", "SARA-1", "s1", "advisor", "none"]);
+  assert.deepEqual([line.n, line.repo, line.branch, line.ticket, line.session, line.by, line.basis.kind], [1, path.basename(dir), "feat/demo-card", "SARA-1", "s1", "child", "none"]);
   assert.equal(cli(dir, "pass", "--n", "1").status, 0);
   assert.equal(cli(dir, "edit", "--n", "1", "--to", "改用實線").status, 0);
   const after = fs.readFileSync(file, "utf8");
@@ -58,14 +59,18 @@ test("review add 寫進 reviews/<repo>/<branch>/review.jsonl，欄位齊全；�
   assert.deepEqual(after.trim().split("\n").map((l) => JSON.parse(l).event), ["add", "pass", "edit"]);
 });
 
-test("有前例的代回記下出處；誰代回只收 advisor 或 child", () => {
+test("命令列的 review add 只收子 session 的件：--by advisor 或別的名字都不寫入；程式內代回照樣寫得進去", () => {
   const { dir } = repo();
-  assert.equal(cli(dir, "add", "--question", "測試補到哪一層？", "--plan", "補在元件層", "--source", "11/10 你的回答", "--impact", "測試", "--by", "child", "--stop", "x").status, 0);
-  const st = review.stateOf(review.worktreeOf(dir));
-  assert.deepEqual(st.open[0].basis, { kind: "precedent", source: "11/10 你的回答" });
-  const bad = cli(dir, "add", ...good.slice(0, 8), "--by", "someone", "--stop", "x");
-  assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /「誰代回」不合格/);
+  for (const by of ["advisor", "someone"]) {
+    const bad = cli(dir, "add", ...good, "--by", by);
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /不能自稱是代回/);
+  }
+  assert.equal(cli(dir, "add", ...good, "--by", "child").status, 0, "舊 session 還會帶 --by child");
+  const wt = review.worktreeOf(dir);
+  const r = review.addItem(wt, { question: "先做哪個畫面？", plan: "先做訂單頁", basis: { kind: "none", note: "" }, impact: "訂單頁", by: "advisor", stop: "x" });
+  assert.equal(r.ok, true);
+  assert.equal(r.line.tier, "daily");
 });
 
 test("branch 中途改名，review sheet 仍列出改名前的代回（以 worktree 路徑＋編號對應）", () => {
@@ -79,10 +84,10 @@ test("branch 中途改名，review sheet 仍列出改名前的代回（以 workt
   assert.match(out.split("\n")[1], /^feat\/new-name/);
 });
 
-test("審核單格式：第一行審核單：代號、第二行左 branch（接 PR）右 repo、只有兩區、四行與兩行、沒有說明句與提醒", () => {
+test("審核單格式：第一行審核單：代號、第二行左 branch（接 PR）右 repo、只有兩區、五行（必問多一行原因）與兩行、沒有說明句與提醒", () => {
   const { dir } = repo("feat/demo-card");
   add(dir);
-  cli(dir, "add", "--question", "commit 要拆幾個？", "--plan", "功能和升版分開", "--source", "AGENTS.md", "--impact", "commit", "--by", "advisor", "--stop", "x");
+  review.addItem(review.worktreeOf(dir), { question: "commit 要拆幾個？", plan: "功能和升版分開", basis: { kind: "precedent", source: "AGENTS.md" }, impact: "commit", by: "advisor", stop: "x" });
   const r = spawnSync(process.execPath, [CONSOLE, "review", "sheet"], { cwd: dir, encoding: "utf8", env: { ...env(), WORKTREE_CONSOLE_PR: "PR #52" } });
   const lines = r.stdout.trimEnd().split("\n");
   assert.equal(lines[0], "審核單：demo-card");
@@ -90,7 +95,8 @@ test("審核單格式：第一行審核單：代號、第二行左 branch（接 
   assert.equal([...lines[1]].length, 70);
   assert.deepEqual(lines.filter((l) => /^\S/.test(l) && !/^\d+\./.test(l)).slice(2), ["先看：沒有前例", "照你過去的回答"]);
   const fresh = lines.slice(lines.indexOf("先看：沒有前例") + 2, lines.indexOf("照你過去的回答") - 1);
-  assert.equal(fresh.length, 4);
+  assert.equal(fresh.length, 5);
+  assert.match(fresh[4], /^ {3}必問　　　做了退不回來$/);
   assert.match(fresh[1], /^ {3}當前方案/);
   assert.match(fresh[2], /^ {3}依據/);
   assert.match(fresh[3], /^ {3}影響範圍/);
@@ -103,14 +109,14 @@ test("審核單格式：第一行審核單：代號、第二行左 branch（接 
 test("格式檢查：缺欄位、說明句超過 40 字、程式碼區塊與行內程式碼以外的程式碼，review add 當場拒寫並印哪一件哪一欄", () => {
   const { dir } = repo();
   const long = "這".repeat(41);
-  const r = cli(dir, "add", "--question", "題目？", "--plan", long, "--basis", "沒有前例", "--impact", "呼叫 save(x) 寫入", "--by", "child", "--stop", "x");
+  const r = cli(dir, "add", "--question", "題目？", "--plan", long, "--basis", "沒有前例", "--impact", "呼叫 save(x) 寫入", ...facts);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /第 1 件「當前方案」不合格：說明句超過 40 字/);
   assert.match(r.stderr, /第 1 件「影響範圍」不合格：出現行內程式碼以外的程式碼/);
-  const block = cli(dir, "add", "--question", "題目？", "--plan", "```js\nx\n```", "--impact", "一", "--by", "child", "--stop", "x");
+  const block = cli(dir, "add", "--question", "題目？", "--plan", "```js\nx\n```", "--impact", "一", ...facts);
   assert.match(block.stderr, /「當前方案」不合格：出現程式碼區塊/);
   assert.match(block.stderr, /「依據」不合格：缺欄位/);
-  assert.equal(cli(dir, "add", "--question", "題目？", "--plan", "改 `save()` 的參數", "--basis", "沒有前例", "--impact", "一", "--by", "child", "--stop", "x").status, 0, "行內程式碼可以");
+  assert.equal(cli(dir, "add", "--question", "題目？", "--plan", "改 `save()` 的參數", "--basis", "沒有前例", "--impact", "一", ...facts).status, 0, "行內程式碼可以");
   assert.equal(fs.readFileSync(review.reviewFile(path.basename(dir), "feat/demo-card"), "utf8").trim().split("\n").length, 1);
 });
 
@@ -131,7 +137,7 @@ test("審核單產生前檢查：舊紀錄不合格就拒絕產生並印哪一�
 const pre = (dir, tool_input, extra = {}) => gate.preToolUse({ tool_name: "Bash", tool_input, cwd: dir, session_id: "child-1", tool_use_id: `t${++n}`, ...extra }, { consoleCheck: () => false });
 const blocked = (out) => out?.hookSpecificOutput?.permissionDecision === "deny";
 
-test("四個攔截點：有待審代回時擋下並印先跑 review sheet；沒有待審代回時照常放行", () => {
+test("四個攔截點：有必問沒審時擋下並印先跑 review sheet；沒有時照常放行", () => {
   const { dir } = repo();
   const calls = [
     { tool_input: { command: 'node "$FLOW" approve --auto' } },
@@ -161,33 +167,25 @@ test("攔截點比對子命令：event start --phase approve 不擋；console.mj
   assert.ok(blocked(pre(dir, { command: "node /a/flow.mjs approve" })));
 });
 
-test("已通過實作前審核的標記：審完寫入後四個攔截點放行；dev-flow reopen 清掉標記又擋", () => {
+test("必問審完就放行，動工後才記的必問照樣擋；動工的記號在 dev-flow reopen、後端 spec 改回 draft 時清掉", () => {
   const { dir } = repo();
   add(dir);
   assert.equal(cli(dir, "pass", "--n", "1").status, 0);
   const wt = review.worktreeOf(dir);
-  const { finishRound } = awaitImport;
-  const r = finishRound(wt);
-  assert.equal(r.ok, true);
-  assert.ok(review.stateOf(wt).approved);
+  assert.equal(awaitImport.finishRound(wt).ok, true);
   assert.equal(pre(dir, { command: 'node "$FLOW" approve --auto' }), null);
+  assert.equal(review.stateOf(wt).started, "gate");
   assert.equal(pre(dir, { file_path: path.join(dir, "app.js") }, { tool_name: "Edit" }), null);
   add(dir);
-  assert.equal(pre(dir, { command: 'node "$FLOW" approve --auto' }), null, "實作階段的代回不擋");
+  assert.ok(blocked(pre(dir, { command: 'node "$FLOW" approve --auto' })), "動工後才記的必問也擋");
+  assert.ok(blocked(pre(dir, { file_path: path.join(dir, "app.js") }, { tool_name: "Edit" })));
   gate.postToolUse({ tool_name: "Bash", tool_input: { command: 'node "$FLOW" reopen --why "改需求"' }, cwd: dir, session_id: "child-1" });
-  assert.equal(review.stateOf(wt).approved, null);
-  assert.ok(blocked(pre(dir, { command: 'node "$FLOW" approve --auto' })));
-});
-
-test("後端 spec 改回 draft 時清掉已審標記", () => {
-  const { dir } = repo();
-  add(dir);
-  const wt = review.worktreeOf(dir);
-  awaitImport.finishRound(wt, { passAll: true });
+  assert.equal(review.stateOf(wt).started, null);
+  review.append(wt, { event: "started", via: "gate" });
   fs.mkdirSync(path.join(dir, "docs"), { recursive: true });
   fs.writeFileSync(path.join(dir, "docs", "spec.md"), "---\nstatus: draft\n---\n");
   gate.postToolUse({ tool_name: "Edit", tool_input: { file_path: path.join(dir, "docs", "spec.md") }, cwd: dir, session_id: "c" });
-  assert.equal(review.stateOf(wt).approved, null);
+  assert.equal(review.stateOf(wt).started, null);
 });
 
 test("第四個攔截點放行 worktree 外的檔、.goals/、規劃產物與自動交棒說明檔", () => {
@@ -229,13 +227,9 @@ for (const [name, command] of [
     assert.ok(blocked(pre(dir, { file_path: path.join(dir, ".goals", "x.md") }, { tool_name: "Write" })));
     assert.equal(pre(dir, { command: `node ${CONSOLE} review sheet` }), null);
     assert.equal(pre(dir, { command: "ls" }, { session_id: "other" }), null, "只鎖改檔的那個 session");
-    const sheet = cli(dir, "sheet").stdout.split("\n");
-    assert.equal(sheet[3], "先看：沒有前例");
-    const at = sheet.findIndex((l) => /^\d+\. 規劃階段改了這些檔$/.test(l));
-    assert.ok(at > 3, "在先看那區");
-    assert.match(sheet.slice(at + 1, at + 4).join("\n"), /影響範圍　app\.js/);
-    const nums = sheet.filter((l) => /^\d+\. /.test(l)).map((l) => Number(l.split(".")[0]));
-    assert.deepEqual(nums, [...nums].sort((a, b) => a - b), "編號由上往下遞增，和 review edit --n 用的一致");
+    assert.equal(review.stateOf(review.worktreeOf(dir)).items.length, 1, "改到的檔不進審核單");
+    cli(dir, "pass", "--n", "1");
+    assert.equal(pre(dir, { command: "ls" }), null, "必問審完就解鎖");
   });
 }
 
@@ -245,21 +239,6 @@ test("寫規劃產物（.goals/、spec.md、plan.md）的 Bash 不被鎖住", ()
   const r = runBash(dir, "mkdir -p .goals && echo x > .goals/g.md && echo s > spec.md && echo p > plan.md");
   assert.equal(r.post, null);
   assert.equal(pre(dir, { command: "ls" }), null);
-});
-
-test("approve、confirm-spec、handoff-files.mjs 另外檢查 worktree：規劃產物以外有改動就擋下（沒有待審代回也擋）", () => {
-  const { dir } = repo();
-  fs.writeFileSync(path.join(dir, "app.js"), "changed\n");
-  fs.mkdirSync(path.join(dir, ".goals"));
-  fs.writeFileSync(path.join(dir, ".goals", "g.md"), "x");
-  for (const command of ['node "$FLOW" approve --auto', 'python3 "$FLOW" confirm-spec', "node handoff-files.mjs"]) {
-    const out = pre(dir, { command });
-    assert.ok(blocked(out), command);
-    assert.match(out.hookSpecificOutput.permissionDecisionReason, /規劃產物以外有改動：app\.js/);
-  }
-  const clean = repo();
-  fs.writeFileSync(path.join(clean.dir, "spec.md"), "s");
-  assert.equal(pre(clean.dir, { command: 'python3 "$FLOW" confirm-spec' }), null);
 });
 
 test("讀不到審核紀錄或出錯時回 deny 並寫原因，不放行", () => {
@@ -273,12 +252,12 @@ test("讀不到審核紀錄或出錯時回 deny 並寫原因，不放行", () =>
   assert.equal(JSON.parse(cmd.stdout).hookSpecificOutput.permissionDecision, "deny");
 });
 
-test("審核通過只能由中控台與焦點面板寫：子 session 跑改狀態的指令或直接寫 reviews/ 被擋，review add 放行", () => {
+test("審核狀態只能由中控台、焦點面板與審核頁寫：子 session 跑改狀態的指令或直接寫 reviews/ 被擋，review add 放行", () => {
   const { dir } = repo();
   for (const command of [`node ${CONSOLE} review pass --n 1`, `node ${CONSOLE} review done`, `node ${CONSOLE} review edit --n 1 --to x`, "echo '{}' >> ~/.worktree-console/reviews/r/b/review.jsonl"]) {
     const out = pre(dir, { command });
     assert.ok(blocked(out), command);
-    assert.match(out.hookSpecificOutput.permissionDecisionReason, /只能由中控台與焦點面板寫/);
+    assert.match(out.hookSpecificOutput.permissionDecisionReason, /只能由中控台、焦點面板與審核頁寫/);
   }
   assert.ok(blocked(pre(dir, { file_path: path.join(tmp, "log", "reviews", "r", "review.jsonl") }, { tool_name: "Write" })));
   assert.equal(pre(dir, { command: `node ${CONSOLE} review add --question q` }), null);
@@ -292,6 +271,7 @@ test("SessionStart 對每個子 session 加進四條規則：10 類緊急名單�
   const ctx = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
   for (const k of ["等待授權", "session 異常", "（推 main、force push、合併、刪資料或 branch、寫 Linear／Slack、改遠端設定）", "方向、範圍、資料寫入、權限", "需使用者本人判定的驗收與原型確認", "加進〈不做〉或拿掉先前決定", "要用秘密值", "要連 SSH 或 RDS", "連續 3 個假設失敗", "判斷不出是否緊急"]) assert.ok(ctx.includes(k), k);
   assert.match(ctx, /review add --question/);
+  for (const k of ["--type", "--undo easy|hard", "--stake low|high", "--why", "--then", "--else", "--quote", "必問", "每天看", "只列清單"]) assert.ok(ctx.includes(k), k);
   assert.match(ctx, /--before <改前截圖> --after <改後截圖>（本機 dev server 截的），截不到時加 --prototype/);
   assert.match(ctx, /整則都等使用者回/);
   assert.match(ctx, /3\. CLAUDE\.md〈停點〉的五個條件都成立，就直接做，不在結尾停下等「開工」「OK」「繼續」/);
