@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readManaged } from "../skills/worktree-console/scripts/log.mjs";
+import { askFirstCheck } from "./ask-first.mjs";
 import { askFormatCheck } from "./ask-format.mjs";
 import { layoutCheck } from "./layout-check.mjs";
 import { KEEPALIVE_REPLY, KEEPALIVE_TEXT } from "./keepalive-text.mjs";
@@ -810,7 +811,11 @@ async function stop(input) {
   if (!session) return;
   let st = readJson(stateFile(session), {});
   if (!st.pending) {
-    const reason = (await askFormatCheck(input)) ?? (input.transcript_path ? layoutCheck(input, { entries: () => readEntries(input.transcript_path) }) : null);
+    let reason = await askFormatCheck(input);
+    if (!reason && input.transcript_path) {
+      const read = { entries: () => readEntries(input.transcript_path) };
+      reason = [askFirstCheck(input, read), layoutCheck(input, read)].filter(Boolean).join("\n\n");
+    }
     if (reason) return block(reason);
   }
   if (!input.transcript_path) return;

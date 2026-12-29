@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Child sessions of worktree-console: register tab ↔ session on start, record every prompt they receive. Silent everywhere else.
+// Child sessions of worktree-console: register tab ↔ session on start, record every prompt they receive. The console: keep the user's own words. Silent everywhere else.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { watcherPrompt } from "../skills/worktree-console/scripts/lib.mjs";
+import { recordWords } from "../skills/worktree-console/scripts/asked.mjs";
 import { clip, logEvent, managedTarget } from "../skills/worktree-console/scripts/log.mjs";
 
 function readStdin() {
@@ -64,6 +65,7 @@ try {
   const input = readStdin();
   const cwd = input.cwd ? realpath(input.cwd) : null;
   const target = handle && cwd && !consoleHandles().includes(handle) && !consoleTakeover(handle) ? managedTarget(cwd, handle) : null;
+  if (command === "user-prompt" && handle && consoleHandles().includes(handle)) recordWords(input);
   if (target) {
     const base = { repo: target.repo, ticket: target.ticket, handle, paneKey: term.paneKey, sessionId: input.session_id ?? null };
     if (command === "session-start") logEvent("session", { ...base, role: "child", source: input.source ?? null, transcript: input.transcript_path ?? null, path: target.path, cwd });

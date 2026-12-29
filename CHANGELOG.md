@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.30.0
+
+- feat(console): before asking you something, the console looks up whether it asked before; `console.mjs asked-before <keywords>` lists past questions with your answers, and the Stop hook sends the console back once a turn when it asks without looking
+- feat(console): keep what you type in the console, with the reply it answers, in `console-answers.jsonl`
+
 ## 1.29.0
 
 - feat(console): show 只列清單 decisions on the review page in a folded section, laid out like the others; they are not counted, reminded or held back from merging, and can still be changed there

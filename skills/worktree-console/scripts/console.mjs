@@ -68,6 +68,7 @@ import {
 import { KINDS, clearIntents, closeVerdict, intentNow, intentOf, readIntents, saidDone, setIntent } from "./intents.mjs";
 import { judgedStatus } from "./waiting-line.mjs";
 import { asksReport } from "./asks.mjs";
+import { askedLines } from "./asked.mjs";
 import { qaLines } from "./qa.mjs";
 import { attachedItems, consoleSessionOk, focusOwnerOk, focusPayload, focusPick, focusReplied, focusSkip, holdForDigest, loadFocus, markReported, modsActive, saveFocus, saveTitles, syncFocus, waitLine } from "./focus.mjs";
 import { usageLines } from "./console-usage.mjs";
@@ -1446,6 +1447,17 @@ function qa() {
   for (const l of lines) console.log(l);
 }
 
+// `asked-before`: whether a question was put to the user before, with the words they answered in.
+function askedBefore() {
+  let lines;
+  try {
+    lines = askedLines(positionals);
+  } catch (e) {
+    fail(e.message);
+  }
+  for (const l of lines) console.log(l);
+}
+
 function asks() {
   let lines;
   try {
@@ -1491,6 +1503,7 @@ function reviewEntry() {
 const commands = {
   board,
   asks,
+  "asked-before": askedBefore,
   qa,
   todo,
   "after-send": afterSend,
@@ -1529,7 +1542,7 @@ const commands = {
   layout,
   intent,
 };
-const OFFLINE = new Set(["asks", "qa", "report", "focus", "prompt", "prune", "stage", "review"]);
+const OFFLINE = new Set(["asks", "asked-before", "qa", "report", "focus", "prompt", "prune", "stage", "review"]);
 if (!commands[command]) fail(`未知指令：${command ?? "（未指定）"}\n用法：console.mjs <${Object.keys(commands).join("|")}> ...`);
 if (!OFFLINE.has(command)) manager();
 await commands[command]();

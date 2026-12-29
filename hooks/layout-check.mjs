@@ -11,9 +11,9 @@ const CONFIRM = /^照這樣回嗎？$/;
 const LAYOUT = /console\.mjs["']?\s+layout\b/;
 const DETAIL = /console\.mjs["']?\s+detail\b/;
 
-const consoleHome = () => process.env.WORKTREE_CONSOLE_HOME || path.join(os.homedir(), ".config", "worktree-console");
+export const consoleHome = () => process.env.WORKTREE_CONSOLE_HOME || path.join(os.homedir(), ".config", "worktree-console");
 
-function terminalHandle(env = process.env) {
+export function terminalHandle(env = process.env) {
   if (env.HERDR_ENV === "1") return env.HERDR_PANE_ID || null;
   if (env.HC_TERMINAL_ID) return env.HC_TERMINAL_ID;
   return env.ORCA_TERMINAL_HANDLE || null;
@@ -27,18 +27,18 @@ function readJson(file, fallback) {
   }
 }
 
-function isConsole(handle, home) {
+export function isConsole(handle, home) {
   const list = readJson(path.join(home, "consoles.json"), []);
   return !!handle && Array.isArray(list) && list.includes(handle);
 }
 
-function textOf(content) {
+export function textOf(content) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content.filter((p) => p.type === "text").map((p) => p.text ?? "").join("\n");
 }
 
-function resultText(content) {
+export function resultText(content) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content.map((p) => (p.type === "text" ? p.text ?? "" : "")).join("\n");
