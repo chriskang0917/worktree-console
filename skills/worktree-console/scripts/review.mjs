@@ -130,7 +130,7 @@ export function itemProblems(item) {
   const fields = { question: item.question, plan: item.plan, impact: item.impact };
   for (const [k, v] of Object.entries(fields)) if (!String(v ?? "").trim()) out.push({ field: FIELDS[k], reason: "缺欄位" });
   if (!item.basis || (item.basis.kind === "precedent" && !String(item.basis.source ?? "").trim()) || (item.basis.kind !== "precedent" && item.basis.kind !== "none")) out.push({ field: FIELDS.basis, reason: "缺欄位" });
-  if (item.tier !== "list" && item.explain) for (const k of ["why", "then", "else"]) if (!String(item[k] ?? "").trim()) out.push({ field: FIELDS[k], reason: "缺欄位" });
+  if (item.explain) for (const k of ["why", "then", "else"]) if (!String(item[k] ?? "").trim()) out.push({ field: FIELDS[k], reason: "缺欄位" });
   if (Array.from(String(item.why ?? "")).length > WHY_MAX) out.push({ field: FIELDS.why, reason: `超過 ${WHY_MAX} 字` });
   const shown = { ...fields, why: item.why, then: item.then, else: item.else, basis: item.basis?.kind === "precedent" ? item.basis.source : item.basis?.note };
   for (const [k, v] of Object.entries(shown)) {

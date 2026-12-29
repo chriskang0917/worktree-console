@@ -267,9 +267,9 @@ const CHANGES_STATE = new Set(["pass", "pass-all", "edit", "undo", "ask", "examp
 const ADDED = { must: "要先審才能動工", daily: "每天審核", list: "只列清單" };
 const FACT_FLAGS = ["type", "undo", "stake", "why", "then", "else"];
 
-// Shown at once when it holds the child back, and prepared for the page unless it is only listed.
+// Prepared for the page, and shown at once when it holds the child back.
 function announce(wt, n, tier) {
-  if (tier !== "list") startPrep(wt, n);
+  startPrep(wt, n);
   if (tier === "must") showPage({ focus: wt.path, session: stateOf(wt).items.find((x) => x.n === n)?.session ?? null });
 }
 

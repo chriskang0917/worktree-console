@@ -44,7 +44,7 @@ const flags = (o) => Object.entries(o).flatMap(([k, v]) => (v === null ? [] : [`
 const DAILY = { question: "檔名要帶日期嗎？", plan: "帶日期", basis: "沒有前例", impact: "匯出", type: "text", undo: "easy", stake: "low", why: "同名的檔會蓋掉。", then: "有兩個檔。", else: "加流水號。看不出時間。", stop: "x" };
 const add = (dir, over = {}, env) => cli(dir, ["add", ...flags({ ...DAILY, ...over })], env);
 const MUST = { undo: "hard" };
-const LIST = { type: "test", why: null, then: null, else: null };
+const LIST = { type: "test" };
 const pre = (dir, tool, tool_input, extra = {}) => gate.preToolUse({ tool_name: tool, tool_input, cwd: dir, session_id: "child-1", tool_use_id: `t${++n}`, ...extra }, { consoleCheck: () => false });
 const bash = (dir, command) => pre(dir, "Bash", { command });
 const edit = (dir) => pre(dir, "Edit", { file_path: path.join(dir, "app.js") });
@@ -62,13 +62,14 @@ test("884 件固定測試資料：要按的不超過 210 件，退不回來或�
   assert.doesNotMatch(head, /[\u4e00-\u9fff]/, "測試資料沒有題目文字");
 });
 
-test("review add 缺 --type、--undo、--stake 或 --why、--then、--else 任一個就不寫入並印出缺哪個；只列清單的件不用寫後三個", () => {
+test("review add 缺 --type、--undo、--stake 或 --why、--then、--else 任一個就不寫入並印出缺哪個；只列清單的件也一樣", () => {
   const { dir, wt } = repo();
   for (const k of ["type", "undo", "stake", "why", "then", "else"]) {
     const r = add(dir, { [k]: null });
     assert.equal(r.status, 1, k);
     assert.match(r.stderr, new RegExp(`沒有寫入[\\s\\S]*--${k}`), k);
   }
+  for (const k of ["why", "then", "else"]) assert.match(add(dir, { ...LIST, [k]: null }).stderr, new RegExp(`沒有寫入[\\s\\S]*--${k}`), `只列清單：${k}`);
   assert.match(add(dir, { type: "other" }).stderr, /--type.*只收 internal、test、git、docs、rule、definition、visual、text、data、scope/);
   assert.match(add(dir, { why: "字".repeat(121) }).stderr, /--why.*超過 120 字/);
   assert.equal(review.stateOf(wt).items.length, 0);

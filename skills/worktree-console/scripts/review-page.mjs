@@ -82,13 +82,14 @@ function rebuild(force = false) {
   signature = sig;
   builtAt = Date.now();
   ({ cells, broken } = reviewCells());
-  for (const c of cells) if (!sending.has(c.key)) sent.delete(c.key);
+  for (const c of cells) if (c.due && !sending.has(c.key)) sent.delete(c.key);
 }
 
 const stamp = (x) => crypto.createHash("sha1").update(JSON.stringify([x.question, x.plan, x.tier, x.voided, x.why])).digest("hex").slice(0, 10);
 
 function state() {
   const done = [...sent.values()].filter((c) => !cells.some((x) => x.key === c.key));
+  const item = (x) => ({ ...x, path: undefined, stamp: stamp(x), asks: [...x.asks.map((a, i) => ({ ...a, id: `l${i}`, done: true })), ...(live.get(x.id) ?? [])] });
   return {
     next: nextSlot(Date.now()),
     broken: broken.length,
@@ -99,7 +100,9 @@ function state() {
         sessions: undefined,
         path: undefined,
         sending: sending.has(c.key),
-        items: c.items.map((x) => ({ ...x, path: undefined, stamp: stamp(x), asks: [...x.asks.map((a, i) => ({ ...a, id: `l${i}`, done: true })), ...(live.get(x.id) ?? [])] })),
+        ...(c.due ? {} : sent.get(c.key)),
+        items: c.items.map(item),
+        listed: c.listed.map(item),
       })),
       ...done,
     ],
@@ -125,7 +128,7 @@ function refresh() {
 // --- what the page does ---
 
 const findItem = (id) => {
-  for (const c of cells) for (const x of c.items) if (x.id === id) return { cell: c, view: x };
+  for (const c of cells) for (const x of [...c.items, ...c.listed]) if (x.id === id) return { cell: c, view: x };
   return null;
 };
 
@@ -138,7 +141,7 @@ function current(id, seen) {
   if (!hit) throw new Refused("這件已經不在待審清單裡了");
   if (seen !== undefined && stamp(hit.view) !== seen) throw new Refused("這件剛被改過，請再看一次");
   const wt = worktreeOf(hit.cell.path);
-  const x = wt ? stateOf(wt).open.find((i) => i.n === hit.view.n) : null;
+  const x = wt ? stateOf(wt).items.find((i) => i.n === hit.view.n) : null;
   if (!x) throw new Refused("這件已經不在待審清單裡了");
   return { wt, x };
 }
@@ -146,13 +149,13 @@ function current(id, seen) {
 const actions = {
   act({ a, id, seen, to }) {
     const { wt, x } = current(id, seen);
-    if (sending.size && [...sending].some((k) => cells.find((c) => c.key === k)?.items.some((i) => i.id === id))) throw new Refused("這個 session 的審核正在送出");
+    if (sending.has(findItem(id)?.cell.key)) throw new Refused("這個 session 的審核正在送出");
     if (a === "undo") {
       if (x.status !== "pending") append(wt, { event: "undo", n: x.n, by: "page" });
       return;
     }
     if (x.status !== "pending") return;
-    if (a === "pass" && !x.voided) passItem(wt, x, "page");
+    if (a === "pass" && !x.voided && x.tier !== "list") passItem(wt, x, "page");
     else if (a === "gone" && x.voided) passItem(wt, x, "page");
     else if (a === "edit" && !x.voided && String(to ?? "").trim()) append(wt, { event: "edit", n: x.n, to: String(to).trim(), by: "page" });
     else throw new Refused("這個動作不能用在這一件");
@@ -160,21 +163,21 @@ const actions = {
   send({ key }) {
     rebuild(true);
     const cell = cells.find((c) => c.key === key);
-    if (!cell) throw new Refused("這個 session 沒有待送的審核");
+    if (!cell?.due) throw new Refused("這個 session 沒有待送的審核");
     const left = cell.items.filter((x) => x.status === "pending").length;
     if (left) throw new Refused(`還有 ${left} 件沒審`);
     if (sending.has(key)) return;
     sending.add(key);
-    const count = (s) => cell.items.filter((x) => x.status === s).length;
+    const count = (s) => [...cell.items, ...cell.listed].filter((x) => x.status === s).length;
     execFile(process.execPath, [CONSOLE, "review", "done", "--path", cell.path, "--cell", key, "--by", "page"], { cwd: cell.path, timeout: 240_000 }, (error, out) => {
       sending.delete(key);
       const lines = String(out ?? "").trim().split("\n");
       rebuild(true);
       // Queued before anything was sent, so an error after that still reaches the session.
-      if (cells.some((c) => c.key === key)) tell("notice", { text: `[${cell.id}] 沒送出：${scrub(lines.at(-1) || error?.message || "")}` });
+      if (cells.some((c) => c.key === key && c.due)) tell("notice", { text: `[${cell.id}] 沒送出：${scrub(lines.at(-1) || error?.message || "")}` });
       else {
         const { id, title, repo, name, none, goal, step } = cell;
-        sent.set(key, { key, id, title, repo, name, none, goal, step, sent: true, items: [], passed: count("passed"), edited: count("edited"), queued: /排隊/.test(lines.slice(1).join("")) });
+        sent.set(key, { key, id, title, repo, name, none, goal, step, sent: true, items: [], listed: [], passed: count("passed"), edited: count("edited"), queued: /排隊/.test(lines.slice(1).join("")) });
       }
       publish();
     });

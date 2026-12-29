@@ -14,7 +14,7 @@ const CONSOLE = path.join(scripts, "console.mjs");
 const review = await import("../skills/worktree-console/scripts/review.mjs");
 const open = await import("../skills/worktree-console/scripts/review-open.mjs");
 const { cleanPrep, prepare, prepPrompt } = await import("../skills/worktree-console/scripts/review-prep.mjs");
-const { goalSentence, reviewCells } = await import("../skills/worktree-console/scripts/review-cells.mjs");
+const { goalSentence, reviewCells, waitingTally } = await import("../skills/worktree-console/scripts/review-cells.mjs");
 const { dailyStep, lastSlot } = await import("../skills/worktree-console/scripts/review-daily.mjs");
 const { streamAnswer } = await import("../skills/worktree-console/scripts/review-ask.mjs");
 const { deliverReview, flushOutbox, queueReview, readOutbox } = await import("../skills/worktree-console/scripts/review-deliver.mjs");
@@ -248,7 +248,9 @@ test("頁面資料：同一個 worktree 兩個 session 分兩格；代回件帶�
   assert.equal(by("代回的？").raw, "當時這樣問的");
   assert.equal(by("舊的？").why, "這件是舊紀錄，沒有說明");
   assert.deepEqual([by("第二個 session 的？").altHead, by("第二個 session 的？").altRest], ["加流水號", "看不出時間。"]);
-  assert.ok(!cells.flatMap((c) => c.items).some((x) => x.question === "只列清單的？"));
+  assert.ok(!cells.flatMap((c) => c.items).some((x) => x.question === "只列清單的？"), "不在要按的件裡");
+  const listed = cells.flatMap((c) => c.listed);
+  assert.deepEqual(listed.map((x) => [x.question, x.tierWhy, x.altHead]), [["只列清單的？", "測試", "加流水號"]]);
   assert.equal(cells[0].none, false, "branch 帶票號");
   assert.equal(dir, wt.path);
 });
@@ -293,10 +295,8 @@ test("背景備好圖與說明：兩張圖、換個說法、兩題追問；圖�
   assert.equal(calls, 2, "失敗再試一次");
   assert.deepEqual([view().help, view().pics.map((p) => p.state)], ["none", ["none", "none"]]);
   assert.equal(cleanPrep("不是 JSON"), null);
-  item(wt, { type: "test" });
-  assert.equal(await prepare(wt, 2, { model: async () => assert.fail("只列清單的不備") }), null);
   review.addItem(wt, { question: "代回的？", plan: "x", basis: { kind: "none", note: "" }, impact: "x", by: "advisor", stop: "x", raw: "當時的原文" });
-  assert.match(prepPrompt(wt, review.stateOf(wt).items[2]), /當時的原文/);
+  assert.match(prepPrompt(wt, review.stateOf(wt).items[1]), /當時的原文/);
 });
 
 test("畫面文字一律跳脫：圖裡的標籤與網址只會是字", async () => {
@@ -407,4 +407,56 @@ test("打字問的模型沒回答時不當成答案", async () => {
   } finally {
     process.env.WORKTREE_CONSOLE_REVIEW_STREAM_CMD = saved;
   }
+});
+
+test("只列清單的件：不算待審、不提醒、不擋合併；想改就按「調整為」，送出後子 session 收到；不能按通過", async () => {
+  clear();
+  const a = repo("feat/listed");
+  const b = repo("feat/other");
+  const list = { type: "test", question: "測試放哪裡？" };
+  assert.match(cli(a.dir, addArgs(list)).stdout, /只列清單/);
+  item(b.wt);
+  const { cells } = reviewCells();
+  assert.deepEqual(cells.map((c) => [c.id, c.items.length, c.listed.length, c.due]), [["other", 1, 0, true], ["listed", 0, 1, false]], "有件要按的排前面");
+  assert.equal(waitingTally().count, 1);
+  assert.deepEqual(review.unreviewed(review.stateOf(a.wt)), []);
+
+  const before = opened().length;
+  cli(a.dir, ["page"]);
+  const url = await until(() => opened()[before]);
+  const page = await browse(url);
+  const cell = () => page.cell("listed");
+  const [x] = cell().listed;
+  assert.equal((await page.post("send", { key: cell().key })).status, 409, "沒有調整就沒有東西要送");
+  assert.equal((await page.post("act", { a: "pass", id: x.id, seen: x.stamp })).status, 409);
+  assert.equal((await page.post("act", { a: "edit", id: x.id, seen: x.stamp, to: "放在程式旁邊" })).status, 200);
+  await until(() => cell().due);
+  assert.equal(cell().listed[0].status, "edited", "留在原來的區塊");
+  await page.post("act", { a: "undo", id: x.id, seen: x.stamp });
+  await until(() => !cell().due);
+  await page.post("act", { a: "edit", id: x.id, seen: x.stamp, to: "放在程式旁邊" });
+  await until(() => cell().due);
+  assert.equal(review.unreviewed(review.stateOf(a.wt)).length, 1, "調整了還沒送出時先不合併");
+  assert.equal((await page.post("send", { key: cell().key })).status, 200);
+  await until(() => cell()?.sent, 20_000);
+  assert.deepEqual([cell().passed, cell().edited, cell().listed.length], [0, 1, 0]);
+  assert.match(readOutbox().find((o) => o.path === a.wt.path).message, /0 件通過、1 件調整[\s\S]*測試放哪裡？：調整為 放在程式旁邊/);
+  assert.deepEqual(review.unreviewed(review.stateOf(a.wt)), []);
+
+  review.correctItem(a.wt, 1, { plan: "放在程式旁邊" });
+  await until(() => cell().listed.length === 1, 5000);
+  assert.equal(cell().listed[0].plan, "放在程式旁邊", "照調整改完後再列出來");
+  assert.equal(cell().sent, true, "還是已送出，不會變成待審");
+  page.close();
+});
+
+test("只列清單的件也在背景備好圖與說明；子 session 作廢的不列", async () => {
+  clear();
+  const { wt } = repo("feat/listed-prep");
+  item(wt, { type: "test" });
+  assert.ok(await prepare(wt, 1, { model: async () => JSON.stringify(PREP) }));
+  assert.equal(reviewCells().cells[0].listed[0].help, "ready");
+  assert.equal(reviewCells().cells[0].listed[0].pics.length, 2);
+  review.voidItem(wt, 1, "不用了");
+  assert.equal(reviewCells().cells.length, 0);
 });

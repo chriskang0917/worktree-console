@@ -109,7 +109,7 @@ function ask(prompt) {
 
 export async function prepare(wt, n, { model = ask } = {}) {
   const x = stateOf(wt).items.find((i) => i.n === n);
-  if (!x || x.kind === "files" || x.tier === "list") return null;
+  if (!x || x.kind === "files") return null;
   const prompt = prepPrompt(wt, x);
   let made = null;
   for (let i = 0; i < TRIES && !made; i++) made = cleanPrep(await model(prompt));
