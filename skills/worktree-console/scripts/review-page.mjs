@@ -18,7 +18,7 @@ import { scrub } from "./log.mjs";
 const PORT = Number(process.env.WORKTREE_CONSOLE_REVIEW_PORT ?? 4517);
 const POLL_MS = 700;
 const REBUILD_MS = 30_000;
-const IDLE_MS = 30 * 60_000;
+const IDLE_MS = 2 * 60 * 60_000;
 const KEY_MS = 60_000;
 const ASKING_MAX = 4;
 const SHOT_MAX = 20 * 1024 * 1024;
