@@ -6,9 +6,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { consoleHome, pendingItems } from "./lib.mjs";
 import { advisorHome, advisorState, latestFor, loadAdvice } from "./advice.mjs";
-import { addItem, append, itemProblems, stateOf, worktreeOf } from "./review.mjs";
+import { addItem, append, gated, itemProblems, mustLeft, stateOf, unreviewed, worktreeOf } from "./review.mjs";
+import { startPrep } from "./review-open.mjs";
 import { classify } from "./urgency.mjs";
-import { sessionFor } from "./log.mjs";
+import { scrub, sessionFor } from "./log.mjs";
 import { DELEGATED_FILE, readDelegated } from "./auto-reply.mjs";
 
 const KEEP_MS = 3 * 86400_000;
@@ -36,13 +37,14 @@ export function typing(home = consoleHome(), now = Date.now()) {
   }
 }
 
-// Whether a session stopped right after one of the gates turned it away: that message is never answered for the user.
+// Whether a session stopped over an unreviewed 必問 item, or a merge turned away: that message is never answered for the user.
 function blockedStop(wt, sessionId, since) {
   if (!wt || !sessionId) return false;
   try {
     const st = stateOf(wt);
     const at = typeof since === "number" ? since : Date.parse(since ?? "") || Date.now();
-    return st.blocked.some((b) => b.session === sessionId && Date.parse(b.at) <= at + 60_000) && !st.approved;
+    const hit = (merge) => st.blocked.some((b) => b.session === sessionId && (b.gate === "merge") === merge && Date.parse(b.at) <= at + 60_000);
+    return (gated(st) && (hit(false) || mustLeft(st).some((x) => x.session === sessionId))) || (unreviewed(st).length > 0 && hit(true));
   } catch {
     return true;
   }
@@ -76,6 +78,14 @@ const fit = (s) =>
     .map((x) => (Array.from(x).length > 40 ? `${Array.from(x).slice(0, 39).join("")}…` : x))
     .join("");
 
+// What the child itself wrote when it asked, for the review page.
+const askedText = (item) => {
+  const s = item.session.status ?? {};
+  const menu = (s.menu ?? []).map((q) => [q.question, ...(q.options ?? []).map((o) => `- ${[o.label, o.description].filter(Boolean).join("：")}`)].join("\n"));
+  return scrub([s.text ?? s.lead, ...menu].filter(Boolean).join("\n\n")).slice(-RAW_MAX) || null;
+};
+const RAW_MAX = 4000;
+
 function runNode(script, args) {
   return spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: process.env, timeout: 120_000 });
 }
@@ -103,7 +113,8 @@ export function delegateStep(rows, { now = Date.now(), home = consoleHome(), sen
       continue;
     }
     // Recorded before it is sent: a send that fails leaves an 未送出 line, never an answer nobody wrote down.
-    const added = items.map((x) => addItem(wt, { ...x, by: "advisor", stop: `${item.tag} ${item.session.since ?? ""}`.trim(), session: sessionId, predictionId: d.predictionId ?? null }));
+    const added = items.map((x) => addItem(wt, { ...x, by: "advisor", stop: `${item.tag} ${item.session.since ?? ""}`.trim(), session: sessionId, predictionId: d.predictionId ?? null, raw: askedText(item) }));
+    for (const a of added) if (a.ok) startPrep(wt, a.n);
     const advisor = advisorState(advisorHome());
     const recorded = advisor && d.predictionId ? runNode(advisor.script, ["auto", "--tag", item.tag, "--path", item.row.path]).status === 0 : false;
     delegated[key] = { at: now, answer: d.answer, n: added.filter((a) => a.ok).map((a) => a.n) };

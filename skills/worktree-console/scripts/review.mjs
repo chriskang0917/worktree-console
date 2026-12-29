@@ -7,13 +7,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { displayWidth } from "./lib.mjs";
+import { asksDefinition, cited, hasConfirmPage, hasWork, planningNow, secretName, stricter, tierOf, TYPES } from "./review-tier.mjs";
 
-export const FIELDS = { question: "題目", plan: "當前方案", basis: "依據", impact: "影響範圍" };
+export const FIELDS = { question: "題目", plan: "當前方案", basis: "依據", impact: "影響範圍", why: "--why（為什麼要決定）", then: "--then（照做會看到什麼）", else: "--else（不照的話）" };
 export const NO_PRECEDENT = "沒有前例";
 export const SENTENCE_MAX = 40;
+export const WHY_MAX = 120;
 export const FILES_QUESTION = "規劃階段改了這些檔";
 export const BLOCK_MESSAGE = "先跑 console.mjs review sheet、停下等使用者審核";
-export const DONE_TEXT = (passed, edited) => `審核完成：${passed} 件通過、${edited} 件已改，請重跑剛才被擋的指令`;
+export const DONE_TEXT = (passed, edited) => `審核完成：${passed} 件通過、${edited} 件調整，${edited ? "照調整的內容改完再繼續" : "可以繼續"}`;
 // The opening tells the advisor's tab-answer hook this is not the user replying.
 export const DONE_MESSAGE = (passed, edited) => `（中控台自動訊息，不是使用者的新指令）${DONE_TEXT(passed, edited)}`;
 const BY = new Set(["advisor", "child"]);
@@ -59,13 +61,14 @@ function jsonl(file) {
   });
 }
 
-function files(dir) {
+export function files(dir) {
   let out = [];
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return out;
+  } catch (error) {
+    if (error.code === "ENOENT") return out;
+    throw error;
   }
   for (const e of entries) {
     const p = path.join(dir, e.name);
@@ -78,14 +81,35 @@ function files(dir) {
 // Every line recorded for a worktree, across all its branch names, in the order written.
 export function linesFor(wt) {
   const all = files(path.join(reviewsHome(), wt.repo)).flatMap((f) => jsonl(f).map((l) => ({ ...l, file: f })));
-  return all.filter((l) => l.path === wt.path).sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0) || (a.seq ?? 0) - (b.seq ?? 0));
+  return inOrder(all.filter((l) => l.path === wt.path));
+}
+
+const inOrder = (lines) => lines.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0) || (a.seq ?? 0) - (b.seq ?? 0));
+
+// Every worktree with records, folded; `broken` lists the files that could not be read.
+export function everyWorktree() {
+  const byPath = new Map();
+  const broken = [];
+  for (const f of files(reviewsHome())) {
+    try {
+      for (const l of jsonl(f)) byPath.set(l.path, [...(byPath.get(l.path) ?? []), l]);
+    } catch (error) {
+      broken.push(error.message);
+    }
+  }
+  const list = [...byPath].map(([p, lines]) => {
+    const sorted = inOrder(lines);
+    const last = sorted.at(-1);
+    return { wt: { path: p, main: p, repo: last.repo, branch: last.branch }, st: fold(sorted) };
+  });
+  return { list, broken };
 }
 
 let seq = 0;
 export function append(wt, line) {
   const file = reviewFile(wt.repo, wt.branch);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const full = { at: new Date().toISOString(), seq: Date.now() * 1000 + (seq++ % 1000), path: wt.path, repo: wt.repo, branch: wt.branch, ...line };
+  const full = { at: new Date().toISOString(), seq: Date.now() * 1000 + (seq++ % 1000), path: wt.path, repo: wt.repo, branch: wt.branch, host: os.hostname(), ...line };
   fs.appendFileSync(file, `${JSON.stringify(full)}\n`);
   return full;
 }
@@ -106,13 +130,15 @@ export function itemProblems(item) {
   const fields = { question: item.question, plan: item.plan, impact: item.impact };
   for (const [k, v] of Object.entries(fields)) if (!String(v ?? "").trim()) out.push({ field: FIELDS[k], reason: "缺欄位" });
   if (!item.basis || (item.basis.kind === "precedent" && !String(item.basis.source ?? "").trim()) || (item.basis.kind !== "precedent" && item.basis.kind !== "none")) out.push({ field: FIELDS.basis, reason: "缺欄位" });
-  const shown = { ...fields, basis: item.basis?.kind === "precedent" ? item.basis.source : item.basis?.note };
+  if (item.tier !== "list" && item.explain) for (const k of ["why", "then", "else"]) if (!String(item[k] ?? "").trim()) out.push({ field: FIELDS[k], reason: "缺欄位" });
+  if (Array.from(String(item.why ?? "")).length > WHY_MAX) out.push({ field: FIELDS.why, reason: `超過 ${WHY_MAX} 字` });
+  const shown = { ...fields, why: item.why, then: item.then, else: item.else, basis: item.basis?.kind === "precedent" ? item.basis.source : item.basis?.note };
   for (const [k, v] of Object.entries(shown)) {
     const text = String(v ?? "");
     if (!text.trim()) continue;
     if (/```|~~~/.test(text)) out.push({ field: FIELDS[k], reason: "出現程式碼區塊" });
     else if (CODE.some((re) => re.test(strip(text)))) out.push({ field: FIELDS[k], reason: "出現行內程式碼以外的程式碼" });
-    if (item.kind === "files" && k === "impact") continue;
+    if ((item.kind === "files" && k === "impact") || ["why", "then", "else"].includes(k) || (k === "basis" && item.basis?.quote)) continue;
     const long = sentencesOf(strip(text)).find((x) => Array.from(x).length > SENTENCE_MAX);
     if (long) out.push({ field: FIELDS[k], reason: `說明句超過 ${SENTENCE_MAX} 字：「${long}」` });
   }
@@ -122,56 +148,131 @@ export function itemProblems(item) {
 export const problemLine = (n, p) => `第 ${n} 件「${p.field}」不合格：${p.reason}`;
 
 // `--basis 沒有前例[；補充]` or `--source <出處>` (has a precedent).
-export function basisFrom({ basis, source }) {
-  if (String(source ?? "").trim()) return { kind: "precedent", source: String(source).trim() };
+export function basisFrom({ basis, source, quote }) {
+  if (String(source ?? "").trim()) return { kind: "precedent", source: String(source).trim(), ...(String(quote ?? "").trim() ? { quote: String(quote).trim() } : {}) };
   const b = String(basis ?? "").trim();
   if (!b) return null;
   if (b.startsWith(NO_PRECEDENT)) return { kind: "none", note: b.slice(NO_PRECEDENT.length).replace(/^[；;，,：:\s]+/, "") };
   return { kind: "precedent", source: b.replace(/^(有前例|前例)[：:\s]*/, "") };
 }
 
-// Folds a worktree's lines into its items and rounds: a round ends at each `done`; `approved` marks the worktree as past its pre-implementation review.
+const settledAs = { passed: true, edited: true, dismissed: true };
+const holds = (x) => x.tier === "must" && !x.closed && (x.status === "pending" || x.status === "edited");
+
+// Folds a worktree's lines into its items. An item leaves the open sheet when a `done` names it (an old one without names closes them all),
+// when it expires, or when it only goes on the list; `approved` and `started` mark the worktree as past its planning.
 export function fold(lines) {
   const items = new Map();
   let round = 0;
   let approved = null;
+  let started = null;
   let lock = null;
   const sessions = new Set();
   const blocked = [];
+  const hinted = new Set();
+  const close = (ns) => {
+    for (const x of items.values()) if (x.tier !== "list" || x.status === "edited") if (!ns || ns.includes(x.n)) x.closed = true;
+  };
   for (const l of lines) {
     if (l.event === "blocked") blocked.push({ session: l.session ?? null, gate: l.gate ?? null, at: l.at });
     if (l.event === "add") {
-      items.set(l.n, { ...l, round, phase: approved ? "implement" : "planning", status: "pending", edit: null, asks: [], unsent: null, corrected: false });
+      items.set(l.n, {
+        ...l,
+        round,
+        phase: l.begun ?? !!approved ? "implement" : "planning",
+        tier: l.tier ?? "daily",
+        legacy: !l.tier,
+        status: "pending",
+        edit: null,
+        asks: [],
+        unsent: null,
+        corrected: false,
+        closed: false,
+        voided: null,
+        prep: null,
+        prepAt: l.at,
+        reworks: [],
+      });
       if (l.session) sessions.add(l.session);
     }
     const it = items.get(l.n);
-    if (l.event === "correct" && it) Object.assign(it, l.fields, { corrected: true });
+    if (l.event === "correct" && it) {
+      Object.assign(it, l.fields, { corrected: true, tier: stricter(it.tier, l.fields?.tier) });
+      if (l.rework) it.reworks.push(l.at);
+      if (l.reopen) Object.assign(it, { status: "pending", edit: null, closed: false });
+      Object.assign(it, { prep: null, prepAt: l.at });
+    }
+    if (l.event === "void" && it) Object.assign(it, { voided: l.reason, plan: `作廢：${l.reason}` });
     if (l.event === "pass" && it) Object.assign(it, { status: "passed", edit: null });
-    if (l.event === "edit" && it) Object.assign(it, { status: "edited", edit: l.to });
+    if (l.event === "dismiss" && it) Object.assign(it, { status: "dismissed", edit: null });
+    if (l.event === "edit" && it) {
+      if (it.closed || (it.tier === "list" && it.status === "pending")) it.reworks.push(l.at);
+      Object.assign(it, { status: "edited", edit: l.to, closed: false });
+    }
     if (l.event === "undo" && it) Object.assign(it, { status: "pending", edit: null });
+    if (l.event === "expired" && it) Object.assign(it, { status: "expired", closed: true });
     if (l.event === "ask" && it) it.asks.push({ q: l.q, a: l.a, example: l.example ?? null, at: l.at });
+    if (l.event === "prep" && it) it.prep = l;
     if (l.event === "unsent" && it) it.unsent = l.reason ?? "未送出";
-    if (l.event === "done") round++;
+    if (l.event === "hint") for (const f of l.files ?? []) hinted.add(f);
+    if (l.event === "started") started = l.via === "gate" ? "gate" : (started ?? "edit");
+    if (l.event === "done") {
+      round++;
+      close(l.ns);
+    }
     if (l.event === "approved") approved = l.at;
-    if (l.event === "cleared") approved = null;
+    if (l.event === "cleared") approved = started = null;
     if (l.event === "lock") lock = { session: l.session, files: l.files ?? [], at: l.at };
-    if (l.event === "approved" || l.event === "cleared") lock = null;
+    if (l.event === "approved" || l.event === "cleared" || (lock && ["pass", "dismiss", "done", "expired"].includes(l.event) && ![...items.values()].some(holds))) lock = null;
   }
   const list = [...items.values()];
-  const open = list.filter((x) => x.round === round);
-  return { items: list, open, round, approved, lock, blocked, sessions: [...sessions], lines };
+  const open = list.filter((x) => !x.closed && (x.tier !== "list" || x.status === "edited"));
+  return { items: list, open, listed: list.filter((x) => x.tier === "list"), round, approved, started, lock, blocked, hinted, sessions: [...sessions], lines };
 }
 
 export function stateOf(wt) {
   return fold(linesFor(wt));
 }
 
-// The open round still to be reviewed; it holds back implementation only while the worktree has no approval marker.
-export const pendingCount = (st) => st.open.length;
-export const gated = (st) => st.open.length > 0 && !st.approved;
+// Only an unreviewed 必問 item holds back edits and the gates; one changed by the user holds until the change is sent to the child.
+export const mustLeft = (st) => st.open.filter(holds);
+export const gated = (st) => mustLeft(st).length > 0;
+// What must be settled and sent before anything merges.
+export const unreviewed = (st) => st.open.filter((x) => x.status === "pending" || x.status === "edited");
+export const waitingItems = (st) => st.open.filter((x) => x.status === "pending");
+
+// Past planning: a gate let it through, or work was seen while no plan is still open.
+export const begun = (wt, st) => st.started === "gate" || ((!!st.approved || !!st.started || hasWork(wt, isPlanningArtifact)) && !planningNow(wt));
 
 export function nextNumber(st) {
   return st.items.reduce((m, x) => Math.max(m, x.n), 0) + 1;
+}
+
+const FACTS = { type: Object.keys(TYPES), undo: ["easy", "hard"], stake: ["low", "high"] };
+function factProblems(fields) {
+  return Object.entries(FACTS).flatMap(([k, allowed]) => {
+    if (!String(fields[k] ?? "").trim()) return [{ field: `--${k}`, reason: `缺欄位（${allowed.join("、")}）` }];
+    return allowed.includes(fields[k]) ? [] : [{ field: `--${k}`, reason: `只收 ${allowed.join("、")}` }];
+  });
+}
+
+// A precedent a child names counts only when its quote is found; otherwise the item goes on as having none and says so.
+function checkedBasis(wt, basis, session) {
+  if (basis?.kind !== "precedent") return basis;
+  if (cited(wt, { source: basis.source, quote: basis.quote, session })) return basis;
+  return { kind: "none", note: "", missing: basis.source };
+}
+
+function rank(wt, st, x) {
+  return tierOf({
+    type: x.type,
+    undo: x.undo,
+    stake: x.stake,
+    definition: asksDefinition(x.question, x.plan),
+    cited: x.basis?.kind === "precedent",
+    begun: x.begun,
+    confirmPage: hasConfirmPage(wt.repo),
+  });
 }
 
 export function addItem(wt, fields) {
@@ -183,8 +284,13 @@ export function addItem(wt, fields) {
     basis: fields.basis ?? null,
     impact: String(fields.impact ?? "").trim(),
   };
-  const problems = itemProblems(item);
+  for (const k of ["why", "then", "else"]) if (String(fields[k] ?? "").trim()) item[k] = String(fields[k]).trim();
+  const child = fields.by === "child" && item.kind === "decision";
   const n = nextNumber(st);
+  const facts = child ? factProblems(fields) : [];
+  if (child) Object.assign(item, { type: fields.type, undo: fields.undo, stake: fields.stake, begun: begun(wt, st), basis: checkedBasis(wt, item.basis, fields.session) });
+  const { tier, why } = fields.tier ? { tier: fields.tier, why: fields.tierWhy } : child && !facts.length ? rank(wt, st, item) : { tier: "daily", why: "中控台代你回的" };
+  const problems = [...facts, ...itemProblems({ ...item, tier, explain: child && !facts.length })];
   if (!BY.has(fields.by)) problems.push({ field: "誰代回", reason: "只收 advisor 或 child" });
   if (!String(fields.stop ?? "").trim()) problems.push({ field: "對應停點", reason: "缺欄位" });
   if (problems.length) return { ok: false, n, problems };
@@ -199,28 +305,56 @@ export function addItem(wt, fields) {
     predictionId: fields.predictionId ?? null,
     ...(fields.files ? { files: fields.files } : {}),
     ...(fields.screens ? { screens: fields.screens } : {}),
+    ...(fields.raw ? { raw: fields.raw } : {}),
     ...item,
+    tier,
+    tierWhy: why,
   });
   return { ok: true, n, line };
 }
 
+// A child's correction may only make an item stricter; one the user already saw goes back to be seen again.
 export function correctItem(wt, n, fields) {
   const st = stateOf(wt);
   const it = st.items.find((x) => x.n === n);
   if (!it) return { ok: false, problems: [{ field: "編號", reason: `沒有第 ${n} 件` }] };
-  const merged = { ...it, ...fields };
-  const problems = itemProblems(merged);
+  if (it.status === "expired" || it.voided) return { ok: false, problems: [{ field: "編號", reason: `第 ${n} 件已經${it.voided ? "作廢" : "結案"}，不能更正` }] };
+  const next = { ...fields };
+  if (next.basis) next.basis = checkedBasis(wt, next.basis, it.session);
+  const merged = { ...it, ...next };
+  const classed = !it.legacy && it.by === "child" && it.kind === "decision";
+  const facts = Object.keys(FACTS).some((k) => k in next) ? factProblems(merged) : [];
+  const ranked = classed && !facts.length ? rank(wt, st, merged) : null;
+  if (ranked && stricter(it.tier, ranked.tier) !== it.tier) Object.assign(next, { tier: ranked.tier, tierWhy: ranked.why });
+  const problems = [...facts, ...itemProblems({ ...merged, tier: next.tier ?? it.tier, explain: classed })];
   if (problems.length) return { ok: false, problems };
-  append(wt, { event: "correct", n, fields });
+  const seen = !!settledAs[it.status];
+  const decided = "plan" in next && next.plan !== it.plan;
+  append(wt, { event: "correct", n, fields: next, ...(decided && ((seen && it.closed) || it.tier === "list") ? { rework: true } : {}), ...(seen ? { reopen: true } : {}) });
+  return { ok: true, tier: next.tier ?? it.tier, was: it.tier };
+}
+
+export function voidItem(wt, n, reason) {
+  const it = stateOf(wt).items.find((x) => x.n === n);
+  const why = String(reason ?? "").trim();
+  if (!it) return { ok: false, problems: [{ field: "編號", reason: `沒有第 ${n} 件` }] };
+  if (!why) return { ok: false, problems: [{ field: "--void", reason: "要寫原因" }] };
+  if (it.status !== "pending" || it.closed) return { ok: false, problems: [{ field: "編號", reason: `第 ${n} 件已經審過，不能作廢` }] };
+  append(wt, { event: "void", n, reason: why });
   return { ok: true };
 }
 
-// The "files changed while planning" item heads the sheet and is added once per set of files.
+// Passing a voided item only puts it away: it never counts as the user agreeing to the plan.
+export function passItem(wt, x, by) {
+  append(wt, { event: x.voided ? "dismiss" : "pass", n: x.n, by });
+}
+
+// Files that look secret and changed while planning go on the sheet as 必問, by name only.
 export function addFilesItem(wt, changed, { session = null, stop = "規劃階段改檔" } = {}) {
   const st = stateOf(wt);
-  const have = st.open.find((x) => x.kind === "files");
-  const want = [...new Set(changed)].sort();
-  if (have && want.every((f) => (have.files ?? []).includes(f))) return have;
+  const have = new Set(st.items.filter((x) => x.kind === "files").flatMap((x) => x.files ?? []));
+  const want = [...new Set(changed)].filter((f) => secretName(f) && !have.has(f)).sort();
+  if (!want.length) return null;
   return addItem(wt, {
     kind: "files",
     question: FILES_QUESTION,
@@ -229,6 +363,8 @@ export function addFilesItem(wt, changed, { session = null, stop = "規劃階段
     impact: want.join("、"),
     files: want,
     by: "child",
+    tier: "must",
+    tierWhy: "檔名像秘密檔",
     stop,
     session,
   }).line;
@@ -249,12 +385,13 @@ const pad = (left, right, width) => {
 // so the numbers read top to bottom match the ones `review edit --n` takes.
 export function sections(open) {
   const byN = [...open].sort((a, b) => a.n - b.n);
-  const fresh = byN.filter((x) => x.kind === "files" || x.basis?.kind !== "precedent");
-  const past = byN.filter((x) => x.kind !== "files" && x.basis?.kind === "precedent");
+  const old = (x) => x.kind !== "files" && x.tier !== "must" && x.basis?.kind === "precedent";
+  const fresh = byN.filter((x) => !old(x));
+  const past = byN.filter(old);
   return { fresh, past };
 }
 
-const basisText = (b) => (b?.kind === "precedent" ? b.source : [NO_PRECEDENT, b?.note].filter(Boolean).join("；"));
+export const basisText = (b) => (b?.kind === "precedent" ? b.source : b?.missing ? `出處查不到：它寫了 ${b.missing}` : [NO_PRECEDENT, b?.note].filter(Boolean).join("；"));
 const LABEL_W = 10;
 const label = (name) => `${name}${"　".repeat(Math.max(0, (LABEL_W - displayWidth(name)) / 2))}`;
 
@@ -266,6 +403,7 @@ export function sheetLines({ tag, wt, pr = null, open, width = 70 }) {
     out.push("", "先看：沒有前例");
     for (const x of fresh) {
       out.push("", `${x.n}. ${x.question}`, `   ${label(FIELDS.plan)}${x.plan}`, `   ${label(FIELDS.basis)}${basisText(x.basis)}`, `   ${label(FIELDS.impact)}${x.impact}`);
+      if (x.tier === "must") out.push(`   ${label("必問")}${x.tierWhy}`);
     }
   }
   if (past.length) {
@@ -279,22 +417,16 @@ export function sheetProblems(open) {
   return open.flatMap((x) => itemProblems(x).map((p) => problemLine(x.n, p)));
 }
 
-const statusText = (x) => (x.status === "passed" ? "通過" : x.status === "edited" ? `已改：${x.edit}` : "待審");
-
-// The Markdown for a draft PR／MR: the sheet's items with how each was reviewed, then what was answered during implementation.
-export function sheetMarkdown({ tag, items }) {
-  const planning = items.filter((x) => x.phase === "planning");
-  const impl = items.filter((x) => x.phase === "implement");
-  const out = [`**審核單：${tag}**`, ""];
-  const item = (x) => [
-    `- ${x.n}. ${x.question}（${statusText(x)}${x.asks.length ? `，問過 ${x.asks.length} 輪` : ""}）`,
-    `  - ${FIELDS.plan}：${x.plan}`,
-    `  - ${FIELDS.basis}：${basisText(x.basis)}`,
-    `  - ${FIELDS.impact}：${x.impact}`,
-  ];
-  if (planning.length) out.push("實作前審核", "", ...planning.flatMap(item), "");
-  if (impl.length) out.push("實作階段的代回（不擋流程，請一併看）", "", ...impl.flatMap(item), "");
-  return out;
+// Each decision for a draft PR／MR's 請先看: what was chosen and why it was not asked, or that it was already reviewed.
+export function sheetMarkdown(items) {
+  const flat = (t) => String(t ?? "").replace(/\s+/g, " ").trim().replace(/[。.]$/, "");
+  const state = (x) => {
+    if (x.status === "edited") return "（已審，照你的調整）";
+    if (x.status === "passed") return "（已審）";
+    if (x.tier === "list") return `（沒問的原因：${x.tierWhy}）`;
+    return x.status === "expired" ? "（沒審就結案）" : "（待審）";
+  };
+  return items.filter((x) => !x.voided).map((x) => `- ${flat(x.question)}：${flat(x.edit ?? x.plan)}${state(x)}`);
 }
 
 // What the panel draws: the open round's items in sheet order with their state, and the two sections apart.
@@ -308,7 +440,8 @@ export function sheetData({ tag, wt, pr = null, st }) {
     basis: basisText(x.basis),
     precedent: x.basis?.kind === "precedent",
     impact: x.impact,
-    status: x.status,
+    status: x.status === "dismissed" ? "passed" : x.status,
+    tier: x.tier,
     edit: x.edit,
     asks: x.asks,
     example: x.asks.findLast((a) => a.example)?.example ?? null,
@@ -391,66 +524,11 @@ export function snapshot(wtPath) {
   return out;
 }
 
-export const nonPlanning = (snap) => Object.keys(snap).filter((f) => !isPlanningArtifact(f));
-
 export function changedSince(before, after) {
   return Object.keys(after).filter((f) => before[f] !== after[f] && !isPlanningArtifact(f));
 }
 
 // --- the gate's view of a Bash command ---
-
-function words(cmd) {
-  const out = [];
-  let cur = "";
-  let quote = null;
-  let has = false;
-  for (const ch of String(cmd)) {
-    if (quote) {
-      if (ch === quote) quote = null;
-      else cur += ch;
-      continue;
-    }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      has = true;
-      continue;
-    }
-    if (/\s/.test(ch) || ";|&()".includes(ch)) {
-      if (cur || has) out.push(cur);
-      if (";|&()".includes(ch)) out.push(ch);
-      cur = "";
-      has = false;
-      continue;
-    }
-    cur += ch;
-  }
-  if (cur || has) out.push(cur);
-  return out;
-}
-
-const isFlow = (w) => /(^|\/)flow\.(mjs|py)$/.test(w) || /^\$\{?FLOW\}?$/.test(w);
-const isConsoleScript = (w) => /(^|\/)console\.mjs$/.test(w);
-export const STATE_SUBCOMMANDS = new Set(["pass", "edit", "undo", "pass-all", "done", "approve", "clear", "unlock"]);
-
-// Which gate a command hits: `approve` / `confirm-spec` as the word after a flow script, `handoff-files.mjs` anywhere; `reopen` is noted for the marker.
-// `review` is set when the command starts with console.mjs review, which the gate always lets through (its state subcommands are the console's alone).
-export function classifyCommand(cmd) {
-  const w = words(cmd);
-  const lead = w.findIndex((x) => isConsoleScript(x));
-  const start = w.slice(0, lead).every((x) => x === "node" || /(^|\/)node$/.test(x));
-  if (lead >= 0 && start && w[lead + 1] === "review") return { gate: null, review: w[lead + 2] ?? "", reopen: false };
-  let gate = null;
-  let reopen = false;
-  for (let i = 0; i < w.length; i++) {
-    if (isFlow(w[i])) {
-      if (w[i + 1] === "approve") gate = gate ?? "approve";
-      if (w[i + 1] === "confirm-spec") gate = gate ?? "confirm-spec";
-      if (w[i + 1] === "reopen") reopen = true;
-    }
-    if (/(^|\/)handoff-files\.mjs$/.test(w[i])) gate = gate ?? "handoff-files";
-  }
-  return { gate, review: null, reopen };
-}
 
 // Whether a command writes into the reviews folder by hand (any way but console.mjs).
 export function touchesReviews(cmd) {

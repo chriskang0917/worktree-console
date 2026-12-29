@@ -6,7 +6,7 @@ import { readSummary, stopDigest } from "./summary.mjs";
 import { decideSections, digestLayers, digestMarkdown, hasQuotedContent, parseTopics, topicSections, unquoted } from "../../../hooks/digest.mjs";
 import { verdicts } from "./delegate.mjs";
 import { autoReplyOf, readDelegated } from "./auto-reply.mjs";
-import { sheetLines, sheetProblems, stateOf, tagOf, worktreeOf } from "./review.mjs";
+import { sheetLines, sheetProblems, stateOf, tagOf, waitingItems, worktreeOf } from "./review.mjs";
 import { isLiveStop, sheetPath } from "./urgency.mjs";
 
 export const FOCUS_WAIT_MS = 60_000;
@@ -240,7 +240,7 @@ function reviewCount(cache, target) {
     let n = 0;
     try {
       const wt = worktreeOf(target);
-      n = wt ? stateOf(wt).open.filter((x) => x.status === "pending").length : 0;
+      n = wt ? waitingItems(stateOf(wt)).length : 0;
     } catch {}
     cache.set(target, n);
   }
@@ -276,7 +276,7 @@ export function stopDigestLines(session, { home = consoleHome(), now = Date.now(
 
 // A stop's report as /focus-show and the watcher print it: the reply as is, then its recap at the bottom.
 export function reportWithDigest(row, status, session, { again = false, home = consoleHome(), now = Date.now() } = {}) {
-  return [...reportLines(row, status, session, { again }), ...reviewAppendix(row, status), ...stopDigestLines(session, { home, now }).lines];
+  return [...reportLines(row, status, session, { again }), ...reviewAppendix(row, status, session), ...stopDigestLines(session, { home, now }).lines];
 }
 
 // Two or more questions are lifted from the reply, one from the recap's 要你決定 layer; anything not lifted whole and word for word prints as before,
@@ -295,24 +295,31 @@ export function focusReport(row, status, session, { home = consoleHome(), now = 
     const two = decideSections(digestLayers(text));
     lines = two && unquoted(two, text).length === 0 ? two : null;
   }
-  return lines ? [head, "", ...lines, ...reviewAppendix(row, status)] : full();
+  return lines ? [head, "", ...lines, ...reviewAppendix(row, status, session)] : full();
 }
 
-// A define-goal or lean dev-flow batch sheet, and dev-flow's full path stopping with the prototype open, carry the worktree's review sheet:
-// the user reviews both at the one stop.
-export function reviewAppendix(row, status) {
+// The review items printed under a batch sheet the user answers, or under dev-flow's prototype stop: only these were in front of the user.
+// What came after the stop is not printed, so a reply passes exactly what this returns.
+export function attachedItems(row, status, session = null) {
   const text = String(status?.text ?? "");
-  if (status?.kind !== "waiting" && status?.kind !== "done") return [];
+  if (status?.kind !== "waiting" && status?.kind !== "done") return null;
   const sheet = batchSheet(text);
-  if (!(sheet && sheetPath(row, text) !== "full") && !isLiveStop(text)) return [];
+  if (!(sheet && sheetPath(row, text) !== "full") && !isLiveStop(text)) return null;
   try {
     const wt = worktreeOf(row.path);
     const st = wt ? stateOf(wt) : null;
-    if (!st || st.open.length === 0 || sheetProblems(st.open).length) return [];
-    return ["", "---", "", ...sheetLines({ tag: tagOf(wt, readNames()), wt, pr: null, open: st.open })];
+    const since = session?.since ?? session?.agent?.stateStartedAt;
+    const at = typeof since === "number" ? since : Date.parse(since ?? "");
+    const open = (st?.open ?? []).filter((x) => !(Date.parse(x.at) > at));
+    return open.length && !sheetProblems(open).length ? { wt, open } : null;
   } catch {
-    return [];
+    return null;
   }
+}
+
+export function reviewAppendix(row, status, session = null) {
+  const hit = attachedItems(row, status, session);
+  return hit ? ["", "---", "", ...sheetLines({ tag: tagOf(hit.wt, readNames()), wt: hit.wt, pr: null, open: hit.open })] : [];
 }
 
 // A question that just reached the band holds its print while its recap is being written, up to DIGEST_WAIT_MS.

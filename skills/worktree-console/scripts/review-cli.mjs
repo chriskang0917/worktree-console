@@ -4,15 +4,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { git, homeRunFolder, readNames, repoBase } from "./lib.mjs";
-import { archiveDir, readEntries, transcriptOf } from "./log.mjs";
+import { archiveDir, readEntries, readEvents, registeredConsole, transcriptOf } from "./log.mjs";
 import { advisorHome, advisorState } from "./advice.mjs";
 import {
   DONE_MESSAGE,
-  DONE_TEXT,
   addItem,
   append,
   basisFrom,
   correctItem,
+  gated,
+  mustLeft,
+  passItem,
   prOf,
   problemLine,
   real,
@@ -24,10 +26,16 @@ import {
   sheetProblems,
   stateOf,
   tagOf,
+  voidItem,
+  waitingItems,
   worktreeOf,
 } from "./review.mjs";
+import { cellKey, sessionNow, waitingTally } from "./review-cells.mjs";
+import { reviewStats, statsLines } from "./review-daily.mjs";
+import { queueReview } from "./review-deliver.mjs";
+import { showPage, startPrep } from "./review-open.mjs";
 
-const USAGE = "用法：console.mjs review <add|correct|sheet|data|pass|pass-all|edit|undo|ask|example|done|reviewed|status> [--path <worktree>] …";
+const USAGE = "用法：console.mjs review <add|correct|sheet|data|page|pass|pass-all|edit|undo|ask|example|done|stats|status> [--path <worktree>] …";
 
 function die(line) {
   console.error(line);
@@ -61,13 +69,18 @@ export function modelCommand(read = null) {
   return { cmd: "claude", args };
 }
 
+// No tab of its own and no parent session, so its hooks and records never mix with a real one.
+export function modelEnv() {
+  const env = { ...process.env };
+  for (const k of ["HERDR_ENV", "HERDR_PANE_ID", "HERDR_TAB_ID", "HERDR_WORKSPACE_ID", "HC_TERMINAL_ID", "ORCA_TERMINAL_HANDLE", "ORCA_PANE_KEY", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID"]) delete env[k];
+  return env;
+}
+
 export const ASK_TIMEOUT = 100_000;
 
 function askModel(prompt, { read = null, cwd = os.tmpdir(), timeout = 240_000 } = {}) {
   const { cmd, args } = modelCommand(read);
-  const env = { ...process.env };
-  for (const k of ["HERDR_ENV", "HERDR_PANE_ID", "HERDR_TAB_ID", "HERDR_WORKSPACE_ID", "ORCA_TERMINAL_HANDLE", "ORCA_PANE_KEY"]) delete env[k];
-  const r = spawnSync(cmd, args, { input: prompt, encoding: "utf8", env, cwd, timeout, killSignal: "SIGKILL" });
+  const r = spawnSync(cmd, args, { input: prompt, encoding: "utf8", env: modelEnv(), cwd, timeout, killSignal: "SIGKILL" });
   return r.status === 0 ? String(r.stdout).trim() : null;
 }
 
@@ -123,7 +136,7 @@ export function ticketPlans(wt) {
 }
 
 // The end of the child session's conversation: what was asked and what it said, from its copy or else its original transcript.
-function talkText(sessionId) {
+export function talkText(sessionId) {
   if (!sessionId) return null;
   const entries = readEntries(path.join(archiveDir(), `${sessionId}.jsonl`)) ?? readEntries(transcriptOf(sessionId) ?? "") ?? [];
   const said = entries.flatMap((e) => {
@@ -208,63 +221,121 @@ function runAdvisor(args) {
   return spawnSync(process.execPath, [a.script, ...args], { encoding: "utf8", env: process.env, timeout: 60_000 }).status === 0;
 }
 
-// The whole sheet reviewed: the round closes, the worktree is marked as past its review, the advisor learns which guesses held.
-export function finishRound(wt, { by = "panel", passAll = false } = {}) {
-  const st = stateOf(wt);
-  if (passAll) for (const x of st.open.filter((x) => x.status === "pending")) append(wt, { event: "pass", n: x.n, by });
-  const now = stateOf(wt);
-  const left = now.open.filter((x) => x.status === "pending");
-  if (left.length) return { ok: false, line: `還有 ${left.length} 件沒審：${left.map((x) => x.n).join("、")}` };
-  const passed = now.open.filter((x) => x.status === "passed");
-  const edited = now.open.filter((x) => x.status === "edited");
-  append(wt, { event: "done", by, passed: passed.length, edited: edited.length, ns: now.open.map((x) => x.n) });
-  append(wt, { event: "approved", by });
+function tellAdvisor(items) {
   const byPrediction = new Map();
-  for (const x of now.open.filter((x) => x.predictionId)) byPrediction.set(x.predictionId, (byPrediction.get(x.predictionId) ?? true) && x.status === "passed");
+  for (const x of items.filter((x) => x.predictionId && ["passed", "edited"].includes(x.status))) byPrediction.set(x.predictionId, (byPrediction.get(x.predictionId) ?? true) && x.status === "passed");
   for (const [id, hit] of byPrediction) runAdvisor(["verdict", "--prediction", id, "--hit", hit ? "yes" : "no"]);
-  const message = [DONE_MESSAGE(passed.length, edited.length), ...(edited.length ? ["", "已改的件：", ...edited.map((x) => `${x.n}. ${x.question}：改成 ${x.edit}`)] : [])].join("\n");
-  return { ok: true, passed: passed.length, edited: edited.length, message, sessions: now.blocked.map((b) => b.session).concat(now.sessions).filter(Boolean) };
+}
+
+// Everything reviewed, of the whole worktree or of one session (`cell`): the result is queued for its session before the items are closed,
+// so nothing between the two can lose it; the advisor learns which guesses held.
+export function finishRound(wt, { by = "panel", cell = null, events = readEvents() } = {}) {
+  const st = stateOf(wt);
+  const groups = new Map();
+  for (const x of st.open) {
+    const session = sessionNow(x.session, events);
+    const key = cellKey(wt.path, session);
+    if (!cell || cell === key) groups.set(key, { session, items: [...(groups.get(key)?.items ?? []), x] });
+  }
+  const all = [...groups.values()].flatMap((g) => g.items);
+  const left = all.filter((x) => x.status === "pending");
+  if (left.length) return { ok: false, line: `還有 ${left.length} 件沒審：${left.map((x) => x.n).join("、")}` };
+  const parts = [...groups.values()].map(({ session, items }) => {
+    const passed = items.filter((x) => x.status === "passed").length;
+    const edited = items.filter((x) => x.status === "edited");
+    const message = [DONE_MESSAGE(passed, edited.length), ...(edited.length ? ["", "調整的件：", ...edited.map((x) => `${x.n}. ${x.question}：調整為 ${x.edit}`)] : [])].join("\n");
+    const sessions = [...(session ? [] : st.blocked.map((b) => b.session)), ...items.map((x) => x.session)].filter(Boolean);
+    queueReview(wt.path, message, [...new Set(sessions)]);
+    append(wt, { event: "done", by, passed, edited: edited.length, ns: items.map((x) => x.n) });
+    return { passed, edited: edited.length, message, sessions };
+  });
+  tellAdvisor(all);
+  const sum = (k) => parts.reduce((n, p) => n + p[k], 0);
+  return { ok: true, passed: sum("passed"), edited: sum("edited"), message: parts.map((p) => p.message).join("\n\n"), sessions: parts.flatMap((p) => p.sessions), parts };
+}
+
+// The user answered a batch sheet with these items printed under it: they pass, whatever was not printed stays as it is.
+export function passShown(wt, ns) {
+  const shown = stateOf(wt).open.filter((x) => ns.includes(x.n) && x.status === "pending");
+  if (!shown.length) return;
+  for (const x of shown) passItem(wt, x, "reply");
+  append(wt, { event: "done", by: "reply", passed: shown.length, edited: 0, ns: shown.map((x) => x.n) });
+  tellAdvisor(stateOf(wt).items.filter((x) => shown.some((s) => s.n === x.n)));
+}
+
+const CHANGES_STATE = new Set(["pass", "pass-all", "edit", "undo", "ask", "example", "done", "page"]);
+const ADDED = { must: "要先審才能動工", daily: "每天審核", list: "只列清單" };
+const FACT_FLAGS = ["type", "undo", "stake", "why", "then", "else"];
+
+// Shown at once when it holds the child back, and prepared for the page unless it is only listed.
+function announce(wt, n, tier) {
+  if (tier !== "list") startPrep(wt, n);
+  if (tier === "must") showPage({ focus: wt.path, session: stateOf(wt).items.find((x) => x.n === n)?.session ?? null });
 }
 
 export async function reviewCommand(values, positionals, { deliver }) {
   const [sub] = positionals;
   if (!sub) die(USAGE);
+  if (CHANGES_STATE.has(sub) && process.env.CLAUDE_CODE_SESSION_ID && !registeredConsole()) die("審核狀態只能由中控台、焦點面板與審核頁改");
+  const basis = () => basisFrom({ basis: values.basis, source: values.source, quote: values.quote });
   if (sub === "add") {
+    if (values.by !== undefined && values.by !== "child") die("沒有寫入：review add 只收子 session 自己的決定，不能自稱是代回");
     const wt = worktree(values);
     const r = addItem(wt, {
       question: values.question,
       plan: values.plan,
-      basis: basisFrom({ basis: values.basis, source: values.source }),
+      basis: basis(),
       impact: values.impact,
-      by: values.by ?? "child",
+      by: "child",
       stop: values.stop,
       ticket: values.ticket ?? null,
       session: values.session ?? process.env.CLAUDE_CODE_SESSION_ID ?? null,
-      predictionId: values.prediction ?? null,
-      screens: values.before || values.after || values.prototype ? { before: values.before ?? null, after: values.after ?? null, prototype: values.prototype ?? null } : null,
+      screens: values.before || values.after || values.prototype ? Object.fromEntries(["before", "after", "prototype"].map((k) => [k, values[k] ? path.resolve(values[k]) : null])) : null,
+      ...Object.fromEntries(FACT_FLAGS.map((k) => [k, values[k]])),
     });
     if (!r.ok) die(["沒有寫入：", ...r.problems.map((p) => problemLine(r.n, p))].join("\n"));
-    return console.log(`[${tagOf(wt, readNames())}] 已記下審核第 ${r.n} 件`);
+    announce(wt, r.n, r.line.tier);
+    console.log(`[${tagOf(wt, readNames())}] 已記下第 ${r.n} 件：${ADDED[r.line.tier]}`);
+    if (r.line.basis?.missing) console.log(`出處查不到：${r.line.basis.missing}，照沒有前例分級`);
+    if (values.tier !== undefined) console.log("--tier 不採用，級別由程式判");
+    return;
   }
   if (sub === "correct") {
     const wt = worktree(values);
     const n = number(values);
-    const fields = Object.fromEntries(Object.entries({ question: values.question, plan: values.plan, impact: values.impact }).filter(([, v]) => v !== undefined));
-    if (values.basis !== undefined || values.source !== undefined) fields.basis = basisFrom({ basis: values.basis, source: values.source });
-    const r = correctItem(wt, n, fields);
+    const tag = tagOf(wt, readNames());
+    const given = Object.fromEntries(["question", "plan", "impact", ...FACT_FLAGS].filter((k) => values[k] !== undefined).map((k) => [k, values[k]]));
+    if (values.basis !== undefined || values.source !== undefined) given.basis = basis();
+    const r = values.void !== undefined ? voidItem(wt, n, values.void) : correctItem(wt, n, given);
     if (!r.ok) die(["沒有寫入：", ...r.problems.map((p) => problemLine(n, p))].join("\n"));
-    return console.log(`[${tagOf(wt, readNames())}] 已更正第 ${n} 件`);
+    if (values.void !== undefined) return console.log(`[${tag}] 已把第 ${n} 件標成作廢，等使用者收掉`);
+    announce(wt, n, r.tier === "must" && r.was === "must" ? "daily" : r.tier);
+    return console.log(`[${tag}] 已更正第 ${n} 件：${ADDED[r.tier]}`);
   }
   if (sub === "sheet") {
     const wt = worktree(values);
     const st = stateOf(wt);
     const tag = tagOf(wt, readNames());
-    if (st.open.length === 0) return console.log(`[${tag}] 沒有待審的代回`);
+    if (values.markdown) return console.log(sheetMarkdown(st.items).join("\n"));
+    const listed = values.all && st.listed.length ? [`只列清單 ${st.listed.length} 件（沒問你，寫進 PR 說明）：`, ...sheetMarkdown(st.listed)] : [];
+    if (st.open.length === 0) {
+      const hint = !values.all && st.listed.length ? `；另有 ${st.listed.length} 件只列清單，加 --all 看` : "";
+      return console.log([`[${tag}] 沒有待審的決定${hint}`, ...(listed.length ? ["", ...listed] : [])].join("\n"));
+    }
     const problems = sheetProblems(st.open);
     if (problems.length) die(["審核單不產生：", ...problems].join("\n"));
-    const pr = prOf(wt);
-    if (values.markdown) return console.log(sheetMarkdown({ tag, items: st.items.filter((x) => x.round === st.round || x.phase === "implement") }).join("\n"));
-    return console.log(sheetLines({ tag, wt, pr, open: st.open, width: Number(values.width) || 70 }).join("\n"));
+    return console.log([...sheetLines({ tag, wt, pr: prOf(wt), open: st.open, width: Number(values.width) || 70 }), ...(listed.length ? ["", ...listed] : [])].join("\n"));
+  }
+  if (sub === "page") {
+    const url = showPage({ force: true, wait: true });
+    if (!url) die("審核頁打不開，請再說一次「開審核頁」");
+    const { count } = waitingTally();
+    return console.log(`已打開每日審核頁：${url}（待審 ${count} 件）`);
+  }
+  if (sub === "stats") {
+    const days = Number(values.days ?? 14);
+    if (!(days > 0)) die("--days 要填天數");
+    return console.log(statsLines(reviewStats({ days })).join("\n"));
   }
   if (sub === "data") {
     const wt = worktree(values);
@@ -274,15 +345,18 @@ export async function reviewCommand(values, positionals, { deliver }) {
   if (sub === "status") {
     const wt = worktree(values);
     const st = stateOf(wt);
-    return console.log(JSON.stringify({ pending: st.open.length, approved: !!st.approved, locked: !!st.lock }));
+    return console.log(JSON.stringify({ pending: waitingItems(st).length, must: mustLeft(st).length, listed: st.listed.length, approved: !gated(st), locked: gated(st) && !!st.lock }));
   }
   if (sub === "pass" || sub === "edit") {
     const wt = worktree(values);
     const n = number(values);
-    item(stateOf(wt), n);
-    if (sub === "edit" && !String(values.to ?? "").trim()) die("要帶 --to <改成什麼>");
-    append(wt, sub === "pass" ? { event: "pass", n, by: values.by ?? "panel" } : { event: "edit", n, to: String(values.to).trim(), by: values.by ?? "panel" });
-    return console.log(sub === "pass" ? `第 ${n} 件已通過` : `第 ${n} 件已改：${String(values.to).trim()}`);
+    const x = item(stateOf(wt), n);
+    const to = String(values.to ?? "").trim();
+    if (sub === "edit" && !to) die("要帶 --to <改成什麼>");
+    if (sub === "edit" && x.voided) die(`第 ${n} 件已作廢，只能收掉`);
+    if (sub === "pass") passItem(wt, x, values.by ?? "panel");
+    else append(wt, { event: "edit", n, to, by: values.by ?? "panel" });
+    return console.log(sub === "pass" ? `第 ${n} 件已${x.voided ? "收掉" : "通過"}` : `第 ${n} 件調整為：${to}`);
   }
   if (sub === "undo") {
     const wt = worktree(values);
@@ -297,7 +371,7 @@ export async function reviewCommand(values, positionals, { deliver }) {
     const st = stateOf(wt);
     const { past } = sections(st.open);
     const left = past.filter((x) => x.status === "pending");
-    for (const x of left) append(wt, { event: "pass", n: x.n, by: values.by ?? "panel" });
+    for (const x of left) passItem(wt, x, values.by ?? "panel");
     return console.log(`「照你過去的回答」通過 ${left.length} 件`);
   }
   if (sub === "ask" || sub === "example") {
@@ -316,15 +390,12 @@ export async function reviewCommand(values, positionals, { deliver }) {
     append(wt, { event: "ask", n, q, a });
     return console.log(a);
   }
-  if (sub === "done" || sub === "reviewed") {
+  if (sub === "done") {
     const wt = worktree(values);
-    const r = finishRound(wt, { by: values.by ?? (sub === "reviewed" ? "reply" : "panel"), passAll: sub === "reviewed" });
+    const r = finishRound(wt, { by: values.by ?? "panel", cell: values.cell ?? null });
     if (!r.ok) die(r.line);
-    const tag = tagOf(wt, readNames());
-    if (sub === "reviewed") return console.log(`[${tag}] 審核單已記成審完`);
-    const sent = await deliver(wt, r);
-    console.log(`[${tag}] ${DONE_TEXT(r.passed, r.edited).split("，")[0]}`);
-    return console.log(sent);
+    console.log(`[${tagOf(wt, readNames())}] 審核完成：${r.passed} 件通過、${r.edited} 件調整`);
+    return console.log(r.parts.length ? await deliver(wt) : "沒有要送的");
   }
   die(USAGE);
 }

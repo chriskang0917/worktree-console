@@ -20,7 +20,7 @@ worktree-console 是一個 Claude Code plugin。在 [Orca](https://github.com/st
 - **丟一張票，就有一個跑起來的 session。** 給它一張 Linear 票（或直接講任務）。它會讀票、找出母票、提議 repo 與 branch 名稱，你確認後就建好 worktree，並在那裡開一個 Claude Code session。
 - **session 自己回報。** watcher 盯著每個 session。哪個停下來問問題、做完了、或要授權，中控台就告訴你是哪張票、它要什麼。
 - **專注模式：一次一題，按一個鍵就回。** 輸入框上方的橫條永遠顯示目前這題和它的選項。回 `b`，中控台就送出那個 session 要的寫法（`B`、`2` 或正確的選單項目）。其他題在排隊列等著（`1`–`5` 跳過去、`8` 延後、`9` 再印一次題目、`0` 打開側邊面板，每個 session 一張卡片，分成「待回覆、全部、封存」三個分頁）。完整回報直接印進對話，不花 token。專注模式需要支援 mods（plugin 函式 hook）的 Claude Code，以及本 marketplace 另外提供的 `focus-show` plugin。
-- **實作前一次審完。** 子 session 規劃時問的非緊急題由 advisor 直接代回、不打斷你（advisor 最多等 20 秒；沒有「第 N 題」標題的自由提問、提到 force push、推 main、SSH、RDS 的題不等它，一停下就上橫條）；它自己推測的決定也記下來。進入實作前（前端 dev-flow 的 `approve`、後端的 `confirm-spec`、define-goal 的 `handoff-files.mjs`、第一次改檔）hook 先擋下，等你在專注面板把整張審核單看完：每件一個 Enter 通過，或就地改、就地問。緊急的 10 類題（授權、不可逆或對外動作、代價高的決定、要你本人判定的驗收……）照舊當下問你。
+- **集中審核。** 子 session 規劃時問的非緊急題由 advisor 直接代回、不打斷你（advisor 最多等 20 秒；沒有「第 N 題」標題的自由提問、提到 force push、推 main、SSH、RDS 的題不等它，一停下就上橫條）；它自己推測的決定也記下來，由程式分三級：「必問」（退不回來，或做錯了後果嚴重）馬上打開審核頁，審完前 hook 擋下改檔與進入實作；「每天看」先照做，合併前要審完；「只列清單」不用你按，寫進 draft PR／MR 說明。每天 11:30 與 17:30 有待審時提醒你，也可以隨時說「開審核頁」：左邊選 session，右邊逐件看為什麼要決定、兩種做法各配一張圖，看不懂就按「看不懂」或直接打字問。專注面板的審核單照樣能用，兩邊是同一份紀錄。緊急的 10 類題（授權、不可逆或對外動作、代價高的決定、要你本人判定的驗收……）照舊當下問你。
 - **用手機連上中控台。** 中控台啟動時會替自己的 session 打開 Remote Control（只開它自己，不開它開出來的 session），所以手機 Claude app 的 Remote Control 清單看得到中控台。中控台自動交棒換成新 session 後，會再打開一次。
 - **每個 session 都有名稱。** 中控台開的每個 session 都用 `claude --name <名稱>` 啟動；在 herdr 裡，它開的每個分頁也都有名稱（中控台自己的分頁叫 `console`）。開 session 時可以給名稱，之後也能改名；有名稱時，看板顯示名稱而不是票號。
 - **一張看板看全部。** `現在狀況` 每個 repo 印一張表：狀態、票號、摘要、階段（未開工、規劃中、實作中、已推送）與最後動態，每個 session 走到哪一眼看完。
@@ -70,6 +70,7 @@ worktree-console 是一個 Claude Code plugin。在 [Orca](https://github.com/st
 | `<代號> 開工`（需求訪談中） | 記下這句；訪談定稿後中控台直接交棒，不再問要不要動工。說 `<代號> 先不開工` 取消 |
 | `清理 branch` 或 `prune` | 列出本機 branch 與 worktree，標 CANDIDATE 或 KEEP（已合併或 squash 合併，附原因）；你確認後才刪 |
 | `/worktree-console:handoff` | 把目前的 session 交棒給新的 session |
+| `開審核頁` | 在瀏覽器打開每日審核頁，一次看所有 session 待審的件 |
 | 面板上有「需審核 N 件」的卡按 Enter | 打開這張票的審核單：Enter 通過、`e` 改、`x` 問、`a` 通過「照你過去的回答」那區（見 `references/focus-ui.md`〈審核單〉） |
 | `node skills/worktree-console/scripts/involvement.mjs --from <日期> --until <日期>` | 印出你涉入的佔比、每天回答幾次、每天有幾段超過 25 分鐘沒被打斷 |
 
@@ -173,6 +174,20 @@ worktree-console 是一個 Claude Code plugin。在 [Orca](https://github.com/st
 - **theme：** `neutral`（預設，用終端機的顏色）、`neutral-light`、`dracula`、`gruvbox` 或 `light`。`neutral` 讓前景文字維持終端機的預設色。
 - **motion：** `true`（預設）時，只有主要那題的圖示每 900ms 在 ◆／◇ 之間切換。目前這題優先，沒有的話是排隊列第一個問題或授權請求。所有看得到的授權 ◆ 同步呼吸：1.2 秒授權色、0.6 秒淡色；狀態字與橫條左側直線維持授權色。工作中與異常不動。面板拿到鍵盤時，選中卡片的標記照 Claude Code 的轉圈字元轉動。`false` 讓所有圖示停在第一格、選中標記停在 `✻`，並關掉動畫計時器。
 - **autoShow：** `true`（預設）時，題目換上橫條就自動用 `/focus-show` 印進中控台對話。`false` 時不自動印，要看題目按 `9`，或在摘要浮層按 `d` 再按 `p`。
+
+### 審核提醒與確認頁
+
+`config.json` 的兩個鍵，不設就用預設值：
+
+```json
+{
+  "reviewTimes": ["11:30", "17:30"],
+  "confirmPageRepos": ["sara-v2-frontend", "sara-v3-frontend"]
+}
+```
+
+- **reviewTimes：** 每天在這些時間檢查一次，有件待審才提醒並打開審核頁。
+- **confirmPageRepos：** 做完會另外給你看確認頁的 repo。動工後的畫面與文字決定在這些 repo 只列清單，在其他 repo 每天看。
 
 ### repo 縮寫
 

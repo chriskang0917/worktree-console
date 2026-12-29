@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.28.0
+
+- feat(console): sort recorded decisions into 必問, 每天看 and 只列清單 by rule, so far fewer need a keypress; only 必問 holds back edits, and unreviewed items hold back merging
+- feat(console): review everything on one page (`console.mjs review page`, or say 「開審核頁」), opened at 11:30 and 17:30 when something waits and at once for 必問
+- feat(console): list decisions made without asking in the draft PR/MR description, and print `review stats`
+- fix(console): stop a child session from changing a review with `;`, `&&`, `cd` or an environment variable in front of the command
+
 ## 1.27.3
 
 - fix(console): count a long first instruction stored as pasted content as started in await-start

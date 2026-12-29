@@ -249,6 +249,16 @@ export function isConsoleSession(sessionId = process.env.CLAUDE_CODE_SESSION_ID)
   return (readEntries(transcriptOf(sessionId)) ?? []).some((e) => !e.isSidechain && loadedConsoleSkill(e));
 }
 
+// Only a console on record may change a review's state: loading the skill is not enough, and a session begun inside a linked worktree is a child.
+export function registeredConsole(sessionId = process.env.CLAUDE_CODE_SESSION_ID, events = readEvents()) {
+  if (!sessionId || !events.some((e) => e.event === "session" && e.role === "console" && e.sessionId === sessionId)) return false;
+  const cwd = (readEntries(transcriptOf(sessionId)) ?? []).find((e) => e.cwd)?.cwd;
+  if (!cwd) return true;
+  const own = gitIn(cwd, ["rev-parse", "--path-format=absolute", "--git-dir"]);
+  const common = gitIn(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  return !own.ok || own.out === common.out;
+}
+
 // Registers the console's own Claude session once, so its tokens are counted apart from the tickets.
 export function registerConsole({ handle, paneKey, repo }) {
   const sessionId = process.env.CLAUDE_CODE_SESSION_ID;

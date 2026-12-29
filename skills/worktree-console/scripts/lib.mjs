@@ -1173,7 +1173,7 @@ export function collect(repoArg = null, { withStage = true, withTitles = false, 
   const snap = manager.snapshot();
   const repos = snap.repos.map((r) => ({ id: r.id, name: r.displayName || path.basename(r.path), main: realpath(r.path) }));
   const terminalRows = snap.terminals.map((t) => ({ ...t, realPath: t.worktreePath ? realpath(t.worktreePath) : null }));
-  const self = selfInfo(terminalRows, manager.selfHandle());
+  const self = selfInfo(terminalRows, process.env.WORKTREE_CONSOLE_NO_SELF ? null : manager.selfHandle());
   const handoff = handoffHidden(handoffEvents());
   const hidden = new Set([self.handle, ...consoleHandles(terminalRows, self, register), ...handoff.handles].filter(Boolean));
   const hiddenPanes = new Set([...terminalRows.filter((t) => hidden.has(t.handle)).map((t) => `${t.tabId}:${t.leafId}`), ...handoff.panes]);

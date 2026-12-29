@@ -33,6 +33,7 @@ import { trialStep } from "./automation.mjs";
 import { delegateStep, verdicts } from "./delegate.mjs";
 import { flushOutbox } from "./review-deliver.mjs";
 import { prNoteStep } from "./pr-note.mjs";
+import { dailyStep, sweepExpired } from "./review-daily.mjs";
 import { awaitsUser, judgedStatus } from "./waiting-line.mjs";
 import { finalized as finalStop, markNotified, notices, pruneIntents } from "./intents.mjs";
 
@@ -61,6 +62,7 @@ const { values } = parseArgs({
 
 const INTERVAL = Number(process.env.WATCH_INTERVAL_MS || 10_000);
 const TIMEOUT = Number(process.env.WATCH_TIMEOUT_MS || 110 * 60_000);
+const SWEEP_EVERY_MS = 10 * 60_000;
 const DIGEST_POLL_MS = 500;
 
 function ancestors() {
@@ -132,6 +134,7 @@ function remoteControl(self, manager) {
 let baseline = values.baseline !== undefined ? parseBaseline(values.baseline) : null;
 const started = Date.now();
 const trialTried = new Set();
+let sweptAt = 0;
 let first = true;
 
 for (;;) {
@@ -205,6 +208,20 @@ for (;;) {
     process.exit(0);
   }
   // Non-urgent questions are answered for the user, and a review whose session has stopped since is sent back; neither wakes the console.
+  try {
+    if (Date.now() - sweptAt >= SWEEP_EVERY_MS) {
+      sweptAt = Date.now();
+      const expired = sweepExpired();
+      if (expired) logEvent("review-expired", { count: expired });
+    }
+    const daily = dailyStep();
+    if (daily) {
+      logEvent("review-daily", { count: daily.count, sessions: daily.sessions });
+      console.log(daily.line);
+      console.log(`baseline: ${formatBaseline(baseline ?? current)}`);
+      process.exit(0);
+    }
+  } catch {}
   let offBand = new Set();
   try {
     for (const line of delegateStep(data.rows)) logEvent("delegate", { line });

@@ -471,7 +471,7 @@ test("橋接的 bash／eval 轉成 Claude Bash 送真的 review-gate：子 sessi
   const saved = { ...process.env };
   Object.assign(process.env, { WORKTREE_CONSOLE_HOME: path.join(dir, "home"), WORKTREE_CONSOLE_LOG_DIR: path.join(dir, "log"), AUTO_HANDOFF_HOME: path.join(dir, "handoff"), CLAUDE_PROJECTS_DIR: path.join(dir, "projects"), WORKTREE_CONSOLE_PR: "" });
   try {
-    const add = spawnSync(process.execPath, [path.join(scripts, "console.mjs"), "review", "add", "--question", "按鈕放哪？", "--plan", "放右上", "--basis", "沒有前例", "--impact", "工具列", "--by", "child", "--stop", "規劃 第 1 題"], { cwd: repo, encoding: "utf8", env: process.env });
+    const add = spawnSync(process.execPath, [path.join(scripts, "console.mjs"), "review", "add", "--question", "按鈕放哪？", "--plan", "放右上", "--basis", "沒有前例", "--impact", "工具列", "--type", "data", "--undo", "hard", "--stake", "low", "--why", "a", "--then", "b", "--else", "c", "--stop", "規劃 第 1 題"], { cwd: repo, encoding: "utf8", env: process.env });
     assert.equal(add.status, 0, add.stderr);
     const file = sample("question", repo, path.join(dir, "omp"));
     const ctx = { hasUI: true, cwd: repo, sessionManager: { getSessionFile: () => file, getSessionId: () => "omp-child-1" } };
@@ -481,11 +481,11 @@ test("橋接的 bash／eval 轉成 Claude Bash 送真的 review-gate：子 sessi
     bridge.createBridge(pi, { hookList, run: (argv, input) => (seen.push({ hook: path.basename(argv[1]), input }), bridge.runHook(argv, input)) });
     const approve = await pi.handlers.tool_call({ toolName: "bash", toolCallId: "b1", input: { command: "node /x/flow.mjs approve --auto" } }, ctx);
     assert.equal(approve?.block, true);
-    assert.match(approve.reason, /被擋下：這個 worktree 有還沒審的代回/);
+    assert.match(approve.reason, /還有 1 件必問沒審，先不能跑前端 dev-flow 的 approve/);
     assert.deepEqual([seen[0].hook, seen[0].input.tool_name, seen[0].input.tool_input.command], ["review-gate.mjs", "Bash", "node /x/flow.mjs approve --auto"]);
     const state = await pi.handlers.tool_call({ toolName: "eval", toolCallId: "b2", input: { language: "sh", code: `node "${path.join(scripts, "console.mjs")}" review approve` } }, ctx);
     assert.equal(state?.block, true);
-    assert.match(state.reason, /審核狀態只能由中控台與焦點面板寫/);
+    assert.match(state.reason, /審核狀態只能由中控台、焦點面板與審核頁寫/);
     const edit = await pi.handlers.tool_call({ toolName: "edit", toolCallId: "b3", input: { path: path.join(repo, "app.js"), old_string: "a", new_string: "b" } }, ctx);
     assert.equal(edit?.block, true);
     seen.length = 0;

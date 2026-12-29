@@ -20,7 +20,7 @@ worktree-console is a Claude Code plugin. You open it in one tab of [Orca](https
 - **Hand it a ticket, get a running session.** Give it a Linear ticket (or just a task). It reads the ticket, finds the parent ticket, proposes a repo and branch name, and after you confirm it creates the worktree and starts a Claude Code session there.
 - **Sessions report back by themselves.** A watcher follows every session. When one stops to ask something, finishes, or needs a permission, the console tells you which ticket it is and what it wants.
 - **Focus mode: one question at a time, answered with one key.** A band above your input box always shows the current question with its options. Answer `b` and the console sends what that session expects (`B`, `2`, or the right menu item). Other questions wait in a queue (`1`–`5` to jump, `8` to put one off, `9` to print the question again, `0` for a side panel with every session as a card, under the tabs 待回覆, 全部 and 封存). Full reports print straight into the chat without spending tokens. Focus mode needs a Claude Code build with mods (plugin function hooks), plus the separate `focus-show` plugin from this marketplace.
-- **One review before implementation.** Non-urgent questions a child asks while planning are answered for you by the advisor, and the guesses the child makes on its own are recorded too. Before implementation starts (dev-flow's `approve`, the backend's `confirm-spec`, define-goal's `handoff-files.mjs`, or the first edit) a hook holds the session until you have gone through the whole review sheet in the focus panel: one Enter per item, or change or ask about it in place. The ten urgent kinds (permissions, irreversible or outward actions, costly decisions, checks only you can judge, …) are still asked at once.
+- **Reviews in one place.** Non-urgent questions a child asks while planning are answered for you by the advisor, and the guesses the child makes on its own are recorded too. The program sorts them into three levels: 必問 (cannot be undone, or costly when wrong) opens the review page at once, and a hook holds edits and the start of implementation until you have reviewed it; 每天看 goes ahead but must be reviewed before merging; 只列清單 needs nothing from you and is listed in the draft PR/MR description. You are reminded at 11:30 and 17:30 when something waits, or say 「開審核頁」 at any time: pick a session on the left, and see on the right why each decision came up, with a picture of either way, and ask about it when it is unclear. The review sheet in the focus panel still works on the same records. The ten urgent kinds (permissions, irreversible or outward actions, costly decisions, checks only you can judge, …) are still asked at once.
 - **Reach the console from your phone.** When the console starts, it turns on Remote Control for its own session (only that one, never the sessions it opens), so the console shows up in the Claude app's Remote Control list. A console that took over through an automatic handoff turns it on again.
 - **Every session has a name.** Each session the console opens starts with `claude --name <name>`, and in herdr every tab it opens is named too (the console's own tab is `console`). You can name a session when you open it and rename it later; the name then replaces the ticket on the board.
 - **One board for everything.** `現在狀況` prints a table per repo: status, ticket, summary, stage (not started, planning, implementing, pushed) and the latest activity, so you can see where every session is.
@@ -67,6 +67,7 @@ Open Claude Code in an Orca, herdr or Herdr app tab inside one of your repos, th
 | `<tag> 改名 <name>` | Renames a session: board, focus band, herdr tab and Claude Code session name all change |
 | `關掉 <ticket>` | Checks the worktree is safe to remove, then closes it |
 | `清理 branch` or `prune` | Lists local branches and worktrees as CANDIDATE or KEEP (merged or squash-merged, with the reason); deletes only after you confirm |
+| `開審核頁` | Opens the daily review page in the browser: everything waiting for review, across sessions |
 | Enter on a 待審核 card in the panel | Opens that ticket's review sheet: Enter passes, `e` changes, `x` asks, `a` passes the 照你過去的回答 section (see `references/focus-ui.md`, 審核單) |
 | `node skills/worktree-console/scripts/involvement.mjs --from <date> --until <date>` | Prints how much you were pulled in, answers per day, and stretches of more than 25 minutes without an interruption |
 | `/worktree-console:handoff` | Hands the current session over to a fresh one |
@@ -169,6 +170,20 @@ Add these keys to your existing `~/.config/worktree-console/config.json` (or `$W
 - **theme:** `neutral` (default, uses terminal colors), `neutral-light`, `dracula`, `gruvbox`, or `light`. `neutral` leaves foreground text in your terminal's default color.
 - **motion:** `true` (default) alternates ◆/◇ every 900ms only for the primary question. The current item takes priority, otherwise the first queued question or authorization request does. Every visible authorization ◆ breathes in sync: 1.2 seconds in the blocked color, then 0.6 seconds dim; the label and focus-band rail keep the blocked color. Working sessions and errors stay still. `false` keeps all icons at their initial frame and disables the animation timer.
 - **autoShow:** `true` (default) prints a question into the console conversation with `/focus-show` as soon as it reaches the band. `false` skips that; press `9`, or `d` then `p` in the digest popover, to print it.
+
+### Review reminders and confirmation pages
+
+Two keys of `config.json`; these are the defaults:
+
+```json
+{
+  "reviewTimes": ["11:30", "17:30"],
+  "confirmPageRepos": ["sara-v2-frontend", "sara-v3-frontend"]
+}
+```
+
+- **reviewTimes:** checked once at each of these times; you are reminded, and the page opens, only when something waits.
+- **confirmPageRepos:** repos that show you a confirmation page of their own. Decisions about visuals and wording made during the work are only listed there, and reviewed daily elsewhere.
 
 ### Repo abbreviations
 

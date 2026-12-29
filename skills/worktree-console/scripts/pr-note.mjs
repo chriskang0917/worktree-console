@@ -1,4 +1,4 @@
-// Once a ticket's draft PR or MR is open, its description gets the review sheet and the answers given during implementation, once, inside 請先看.
+// While a ticket's draft PR or MR is open, its description lists the decisions made without asking and the reviewed ones inside 請先看.
 import { spawnSync } from "node:child_process";
 import { readNames } from "./lib.mjs";
 import { append, sheetMarkdown, stateOf, tagOf, worktreeOf } from "./review.mjs";
@@ -44,7 +44,19 @@ export function mergeBody(body, lines) {
   return [...before, "", ...lines, ...(end < rows.length ? ["", ...rows.slice(end)] : [])].join("\n").trimEnd() + "\n";
 }
 
-// The watcher's poll, at most once every ten minutes per worktree: each worktree with review records and no note yet gets one when its draft is open.
+const START = "<!-- worktree-console review -->";
+const END = "<!-- /worktree-console review -->";
+
+// The description with this list in place of the one written before, or joined into 請先看 the first time.
+export function putList(body, lines) {
+  const text = String(body ?? "").replace(/\r\n?/g, "\n");
+  const block = [START, ...lines, END];
+  const a = text.indexOf(START);
+  const b = text.indexOf(END, a);
+  return a >= 0 && b > a ? `${text.slice(0, a)}${block.join("\n")}${text.slice(b + END.length)}` : mergeBody(text, block);
+}
+
+// The watcher's poll, at most once every ten minutes per worktree: the draft's list is written again whenever a decision or its review changed.
 export function prNoteStep(rows, { now = Date.now(), find = draftOf } = {}) {
   const out = [];
   for (const row of rows) {
@@ -58,13 +70,16 @@ export function prNoteStep(rows, { now = Date.now(), find = draftOf } = {}) {
     } catch {
       continue;
     }
-    if (!st || st.items.length === 0 || st.lines.some((l) => l.event === "pr-noted")) continue;
-    const draft = find(wt);
+    const noted = st?.lines.filter((l) => l.event === "pr-noted").at(-1);
+    // A note written before the list could be replaced already holds the items without a level.
+    const items = (st?.items ?? []).filter((x) => !(x.legacy && st.lines.some((l) => l.event === "pr-noted" && !l.list)));
+    const md = sheetMarkdown(items);
+    if (!md.length) continue;
+    const draft = noted?.list === md.join("\n") ? null : find(wt);
     if (!draft) continue;
-    const md = sheetMarkdown({ tag: tagOf(wt, readNames()), items: st.items });
-    if (draft.update(mergeBody(draft.body, md))) {
-      append(wt, { event: "pr-noted", pr: draft.label });
-      out.push(`[${tagOf(wt, readNames())}] 已把審核單補進 ${draft.label} 的說明`);
+    if (draft.update(putList(draft.body, md))) {
+      append(wt, { event: "pr-noted", pr: draft.label, list: md.join("\n") });
+      out.push(`[${tagOf(wt, readNames())}] 已把決定清單補進 ${draft.label} 的說明`);
     }
   }
   return out;
