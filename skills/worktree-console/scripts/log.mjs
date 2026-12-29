@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 const CLIP = 120;
 const STATE = ".state";
 const ARCHIVE = "transcripts";
+const ADVISOR = "advisor";
 const KEEP_COPIES_MS = 30 * 86_400_000;
 const COMMIT_EVERY = 30 * 60 * 1000;
 const DUP_WINDOW = 30 * 1000;
@@ -27,14 +28,14 @@ function gitIn(dir, args) {
 
 export const archiveDir = () => path.join(logDir(), ARCHIVE);
 
-// Local-only history: created on first write, never given a remote; transcript copies stay out of git.
+// Local-only history: created on first write, never given a remote; transcript copies and the advisor's records (a repository of their own) stay out of git.
 export function ensureLogRepo() {
   const dir = logDir();
   fs.mkdirSync(path.join(dir, STATE), { recursive: true });
   if (!fs.existsSync(path.join(dir, ".git"))) gitIn(dir, ["init", "-q"]);
   const file = path.join(dir, ".gitignore");
   const have = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-  const missing = [`${STATE}/`, `${ARCHIVE}/`].filter((p) => !have.split("\n").includes(p));
+  const missing = [`${STATE}/`, `${ARCHIVE}/`, `${ADVISOR}/`].filter((p) => !have.split("\n").includes(p));
   if (missing.length) fs.writeFileSync(file, `${have}${have && !have.endsWith("\n") ? "\n" : ""}${missing.join("\n")}\n`);
   return dir;
 }

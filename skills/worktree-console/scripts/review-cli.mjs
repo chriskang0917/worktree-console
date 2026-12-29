@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { git, homeRunFolder, readNames, repoBase } from "./lib.mjs";
 import { archiveDir, readEntries, readEvents, registeredConsole, transcriptOf } from "./log.mjs";
-import { advisorHome, advisorState } from "./advice.mjs";
+import { advisorReady, runAdvisor } from "./advice.mjs";
 import {
   DONE_MESSAGE,
   addItem,
@@ -215,16 +215,11 @@ export function makeExample(wt, x, ask = askModel) {
   return { file, answer: text };
 }
 
-function runAdvisor(args) {
-  const a = advisorState(advisorHome());
-  if (!a?.script) return false;
-  return spawnSync(process.execPath, [a.script, ...args], { encoding: "utf8", env: process.env, timeout: 60_000 }).status === 0;
-}
-
 function tellAdvisor(items) {
+  if (!advisorReady()) return;
   const byPrediction = new Map();
   for (const x of items.filter((x) => x.predictionId && ["passed", "edited"].includes(x.status))) byPrediction.set(x.predictionId, (byPrediction.get(x.predictionId) ?? true) && x.status === "passed");
-  for (const [id, hit] of byPrediction) runAdvisor(["verdict", "--prediction", id, "--hit", hit ? "yes" : "no"]);
+  for (const [id, hit] of byPrediction) runAdvisor(["verdict", "--prediction", id, "--hit", hit ? "yes" : "no"], { timeout: 60_000 });
 }
 
 // Everything reviewed, of the whole worktree or of one session (`cell`): the result is queued for its session before the items are closed,

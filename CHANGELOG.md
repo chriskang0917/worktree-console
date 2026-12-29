@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.31.0
+
+- feat(console): the advisor (background predictions, auto-reply records, hit rates, trial report) now ships with this plugin; its commands and output stay the same
+- feat(console): the advisor is off until you turn it on with `advisor.mjs init`; records in `~/.advisor` keep being used while agent-skills is installed
+- feat(console): `advisor.mjs migrate` copies the records from `~/.advisor` to `~/.worktree-console/advisor`, compares them line by line, and picks up lines older sessions add afterwards; it never runs by itself and `--dry-run` only lists
+- feat(console): an auto-reply the advisor cannot write down is no longer sent; the question goes to you
+- feat(console): `undo` takes out only its own line, and record files are written under a lock
+
 ## 1.30.0
 
 - feat(console): before asking you something, the console looks up whether it asked before; `console.mjs asked-before <keywords>` lists past questions with your answers, and the Stop hook sends the console back once a turn when it asks without looking

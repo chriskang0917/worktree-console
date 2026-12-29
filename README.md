@@ -74,7 +74,9 @@ worktree-console 是一個 Claude Code plugin。在 [Orca](https://github.com/st
 | 面板上有「需審核 N 件」的卡按 Enter | 打開這張票的審核單：Enter 通過、`e` 改、`x` 問、`a` 通過「照你過去的回答」那區（見 `references/focus-ui.md`〈審核單〉） |
 | `node skills/worktree-console/scripts/involvement.mjs --from <日期> --until <日期>` | 印出你涉入的佔比、每天回答幾次、每天有幾段超過 25 分鐘沒被打斷 |
 
-狀態存在 `~/.config/worktree-console/`（中控台登記、專注狀態、封存、設定與你自己的 `prompt.md`）、`~/.config/claude-handoff/`（交棒設定與說明）和 `~/.worktree-console/`（過程紀錄）。用到 Linear token 時，它存在 macOS 鑰匙圈的 `worktree-console-linear`。
+狀態存在 `~/.config/worktree-console/`（中控台登記、專注狀態、封存、設定與你自己的 `prompt.md`）、`~/.config/claude-handoff/`（交棒設定與說明）和 `~/.worktree-console/`（過程紀錄，以及 `advisor/` 裡的預測與回答紀錄）。用到 Linear token 時，它存在 macOS 鑰匙圈的 `worktree-console-linear`。
+
+advisor 預設不開：沒開之前不預測、不代回，所有題目都當下問你。要用時跑一次 `node skills/worktree-console/scripts/advisor.mjs init`。以前搭配 agent-skills 用過的人，紀錄照舊讀寫 `~/.advisor/`；要搬到 `~/.worktree-console/advisor/` 就先跑 `advisor.mjs migrate --dry-run` 看清單，再跑 `advisor.mjs migrate`。搬家只複製，舊資料夾不動。
 
 專注模式下（有 mods）你在看別題時，別的 session 做完（最後一行「已完成」，或沒問你就停下）會叫醒中控台，對話多一行 ``✅ `<代號>` 已完成：<一句>``，不貼看板；那個 session 照舊在橫條排隊。別的 session 停下問你、題目排在橫條那題後面時，對話多一行 ``💬 `<代號>` 等你回應：<一句>``，橫條上那題不變，同一次停下只印一次。
 

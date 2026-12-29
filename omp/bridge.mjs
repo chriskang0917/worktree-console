@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { agentSkillsInstalls } from "../skills/worktree-console/scripts/advice.mjs";
 import { claudeEntries } from "../skills/worktree-console/scripts/omp.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -17,28 +18,20 @@ const NO_PATH = "解析不出這次要改的檔案路徑，先不放行；請改
 const consoleHome = () => process.env.WORKTREE_CONSOLE_HOME || path.join(os.homedir(), ".config", "worktree-console");
 export const shadowPath = (sessionId) => path.join(consoleHome(), "omp-transcripts", `${sessionId}.jsonl`);
 
-// agent-skills (the advisor and the goal-scope hook) as Claude Code installed it.
-export function agentSkillsRoot() {
-  if (process.env.AGENT_SKILLS_ROOT) return process.env.AGENT_SKILLS_ROOT;
-  const dir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
-  try {
-    const all = JSON.parse(fs.readFileSync(path.join(dir, "plugins", "installed_plugins.json"), "utf8")).plugins ?? {};
-    const key = Object.keys(all).find((k) => k.startsWith("agent-skills@"));
-    return key ? all[key]?.[0]?.installPath ?? null : null;
-  } catch {
-    return null;
-  }
-}
+// agent-skills (its goal-scope hook, and in older versions the advisor) as Claude Code installed it.
+export const agentSkillsRoot = () => agentSkillsInstalls().paths[0] ?? null;
 
 // The Claude Code hooks each omp event stands for, as argv lists; a missing script is skipped.
 export function hooks(root = ROOT, skills = agentSkillsRoot()) {
   const node = process.env.OMP_BRIDGE_NODE || "node";
   const own = (file, ...args) => [node, path.join(root, file), ...args];
   const theirs = (file, ...args) => (skills ? [node, path.join(skills, file), ...args] : null);
+  // While an installed agent-skills still carries the advisor hook, this plugin's own one stands down.
+  const older = [skills, ...agentSkillsInstalls().paths].filter(Boolean).map((p) => path.join(p, "hooks", "advisor-record.mjs")).find((p) => fs.existsSync(p));
   const keep = (list) => list.filter((argv) => argv && fs.existsSync(argv[1]));
   return {
     sessionStart: keep([own("hooks/console-log.mjs", "session-start")]),
-    stop: keep([own("skills/worktree-console/scripts/summary.mjs", "stop"), theirs("hooks/advisor-record.mjs", "stop"), own("hooks/auto-handoff.mjs", "stop")]),
+    stop: keep([own("skills/worktree-console/scripts/summary.mjs", "stop"), older ? [node, older, "stop"] : own("hooks/advisor-record.mjs", "stop"), own("hooks/auto-handoff.mjs", "stop")]),
     preEdit: keep([own("hooks/review-gate.mjs", "pre-tool-use"), theirs("hooks/goal-scope.mjs")]),
     preBash: keep([own("hooks/review-gate.mjs", "pre-tool-use")]),
     post: keep([own("hooks/review-gate.mjs", "post-tool-use")]),

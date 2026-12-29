@@ -1,7 +1,9 @@
+// The one place that judges a question: the ten urgent kinds, the keyword net, dev-flow's undecided items and batch sheets.
 // Which waiting questions reach the band: urgent ones at once, others only after the advisor has judged them (20 s at most); a non-urgent one is answered for the user.
 import fs from "node:fs";
 import path from "node:path";
 import { asksSeveral, asksUser, batchSheet, homeRunFolder } from "./lib.mjs";
+import { namesSheet } from "../../../hooks/digest.mjs";
 
 // The ten kinds the advisor never answers; any one question of them makes the whole message urgent.
 export const URGENT = [
@@ -21,18 +23,41 @@ export const JUDGE_WAIT_MS = 20_000;
 export const DELEGATE_PREFIX = "（中控台代回，待實作前審核）";
 export const SHEET_ANSWER = `${DELEGATE_PREFIX}全照建議`;
 
+// dev-flow lists each undecided item as「第 N 題（gate#<run8>-<n>）：…」; a whole message with one such line is the user's own to answer.
 const UNDECIDED = /第\s*\d+\s*題（gate#[0-9a-z]{8}-\d+）[：:]/;
 const GATE_STOP = /^\s*審核單[：:]|console\.mjs review sheet/m;
 const SUBMIT = /回「送審」/;
 const LIVE = /說「定稿」/;
 // The advisor files a stop whose last message has no such heading as free-form, in a file the console does not read.
-const ADVISOR_TOPIC = /\*\*第\s*\d+\s*題[:：]/;
-const PLAIN_URGENT = [
-  [/force[\s-]*push|--force-with-lease|\bpush\b[^\n]*?(?:\s--force\b|\s-f\b)|(?:推|push)\s*(?:到|上|進)?\s*(?:origin\s+)?(?:main|master)\b/i, URGENT[2]],
-  [/\bssh\b|\brds\b/i, URGENT[7]],
+export const QUESTION_HEAD = /\*\*第\s*\d+\s*題[:：]/;
+
+// Keyword safety net for what leaves this machine or deletes data; the model's own 不可逆 is the first check.
+const IRREVERSIBLE = /\b(push|merge|force|delete|deploy|publish|release)\b|推上|推送|合併|刪除|刪掉|砍掉|\bdrop\b|rm -rf|branch -D|(寫|貼|發|留言|回覆|更新|同步)(到|進|上)?\s*(Linear|Slack|MR|PR)|(Linear|Slack)[^。\n]{0,10}@|(開|關掉|關閉|送出|close) ?(舊的)? ?(MR|PR)|送出並合併|對外|寄(信|給)|客戶通知|發(佈|布)|上線|\bproduction\b(?![-_])|正式(站|機|環境|資料庫)|\bRDS\b/i;
+// The keyword net. `anywhere`: urgent wherever the message says it (lead, menu, options); the others only in the question itself.
+const NET = [
+  { kind: URGENT[2], re: IRREVERSIBLE },
+  { kind: URGENT[3], re: /migration|權限|permission|資料寫入|寫入資料|刪資料|改資料格式|舊資料/i },
+  { kind: URGENT[4], re: /需人工判定|原型確認|確認原型|看原型|驗收.{0,6}(你|本人)/ },
+  { kind: URGENT[5], re: /Non-goals|加進〈?不做|拿掉先前決定|推論加進/ },
+  { kind: URGENT[6], re: /\b(token|api[ _-]?key|secret|password|passwd)\b|密碼|金鑰|私鑰|憑證內容/i },
+  { kind: URGENT[2], re: /force[\s-]*push|--force-with-lease|\bpush\b[^\n]*?(?:\s--force\b|\s-f\b)|(?:推|push)\s*(?:到|上|進)?\s*(?:origin\s+)?(?:main|master)\b/i, anywhere: true },
+  { kind: URGENT[7], re: /\b(ssh|scp|sftp|rds)\b/i, anywhere: true },
+  { kind: URGENT[8], re: /(連續|已經)\s*(3|三)\s*個假設|三個假設都/ },
 ];
 const ms = (t) => (typeof t === "number" ? t : Date.parse(t ?? "")) || 0;
 
+// The urgent kind the words of a question name, or null; `anywhere` checks a whole message for the few words that count wherever they stand.
+export const wordsUrgent = (text, { anywhere = false } = {}) => NET.find((n) => (!anywhere || n.anywhere) && n.re.test(String(text ?? "")))?.kind ?? null;
+export const irreversible = (text) => IRREVERSIBLE.test(String(text ?? ""));
+
+// What the model said, else the keyword net; a kind that is not on the list counts as unsure.
+export function urgentOf(question, said) {
+  if (said) return URGENT.includes(said) ? said : UNSURE;
+  return wordsUrgent(question);
+}
+
+// The first line of a batch sheet's question names 批改單; it is always the user's to read.
+export const isSheet = (question) => namesSheet(String(question ?? "").trim().split("\n")[0]);
 export const isUndecided = (text) => UNDECIDED.test(String(text ?? ""));
 export const isGateStop = (text) => GATE_STOP.test(String(text ?? ""));
 export const isSubmitStop = (text) => SUBMIT.test(String(text ?? ""));
@@ -99,7 +124,7 @@ export function plainUrgent(item) {
   const status = item.session?.status ?? {};
   const menu = (status.menu ?? []).flatMap((q) => [q.header, q.question, ...(q.options ?? []).flatMap((o) => [o.label, o.description])]);
   const text = [status.text, status.lead, ...menu].filter(Boolean).join("\n");
-  return PLAIN_URGENT.find(([re]) => re.test(text))?.[1] ?? null;
+  return wordsUrgent(text, { anywhere: true });
 }
 
 // A text stop whose last message carries no 「**第 N 題：」 heading; a kept-alive session is judged by the stop it kept.
@@ -107,7 +132,7 @@ export function freeQuestion(item) {
   if (item.kind !== "text") return false;
   const s = item.session ?? {};
   const last = s.realStatus ? s.status?.text : s.agent?.finalMessage || s.status?.text;
-  return !ADVISOR_TOPIC.test(String(last ?? ""));
+  return !QUESTION_HEAD.test(String(last ?? ""));
 }
 
 const urgent = (reason) => ({ band: true, urgent: reason });

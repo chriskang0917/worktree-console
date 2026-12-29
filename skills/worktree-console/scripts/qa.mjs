@@ -1,6 +1,5 @@
-import fs from "node:fs";
 import path from "node:path";
-import { advisorHome } from "./advice.mjs";
+import { advisorHome, answerLines } from "./advice.mjs";
 import { archiveDir, readEntries, readEvents, transcriptOf } from "./log.mjs";
 
 const HOUR = 3600e3;
@@ -47,22 +46,6 @@ const clip = (text) => {
   return chars.length > CELL ? `${chars.slice(0, CELL - 1).join("")}…` : chars.join("");
 };
 
-export function readAnswers(home) {
-  let text;
-  try {
-    text = fs.readFileSync(path.join(home, "answers.jsonl"), "utf8");
-  } catch {
-    return [];
-  }
-  return text.split("\n").flatMap((l) => {
-    try {
-      return l.trim() ? [JSON.parse(l)] : [];
-    } catch {
-      return [];
-    }
-  });
-}
-
 // The child's last paragraph before `at`, from the session's copy under transcripts/, else its original under ~/.claude/projects.
 function lastParagraph(sessionId, at) {
   if (!sessionId) return null;
@@ -90,7 +73,7 @@ const stamp = (t) => {
   return `${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
-// One line per answer: 時間｜代號｜問什麼｜怎麼回｜誰回的. Only reads ~/.advisor.
+// One line per answer: 時間｜代號｜問什麼｜怎麼回｜誰回的. Only reads the advisor's records.
 export function qaLines({ home = advisorHome(), tags = [], grep = null, since = null, until = null, days = null, limit = null, now = Date.now(), events = null } = {}) {
   if (limit !== null && !(Number.isInteger(limit) && limit > 0)) throw new Error(`--limit 要是正整數：${limit}`);
   const { from, to } = qaRange({ since, until, days, now });
@@ -98,7 +81,7 @@ export function qaLines({ home = advisorHome(), tags = [], grep = null, since = 
   const tagOf = (r) => r.tag ?? stops.find((e) => r.sessionId && e.sessionId === r.sessionId)?.ticket ?? (r.path ? path.basename(r.path) : "—");
   const needle = grep ? grep.toLowerCase() : null;
   const rows = [];
-  for (const r of readAnswers(home)) {
+  for (const r of answerLines(home)) {
     if (r.event !== "answer") continue;
     const at = Date.parse(r.ts ?? "");
     if (!(at >= from && at < to)) continue;

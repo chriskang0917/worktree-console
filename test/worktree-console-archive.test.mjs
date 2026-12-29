@@ -81,13 +81,13 @@ test("複製：登記過的 session（子代理併進同一份）複製進 trans
   assert.match(fs.readFileSync(path.join(dir, ".gitignore"), "utf8"), /^transcripts\/$/m);
 });
 
-test("複製：舊的紀錄目錄（.gitignore 只有 .state/）也補上 transcripts/", () => {
+test("複製：舊的紀錄目錄（.gitignore 只有 .state/）也補上 transcripts/ 與 advisor/", () => {
   const dir = freshLog();
   fs.mkdirSync(dir, { recursive: true });
   spawnSync("git", ["-C", dir, "init", "-q"]);
   fs.writeFileSync(path.join(dir, ".gitignore"), ".state/\n");
   logEvent("stop", { ticket: "A" });
-  assert.equal(fs.readFileSync(path.join(dir, ".gitignore"), "utf8"), ".state/\ntranscripts/\n");
+  assert.equal(fs.readFileSync(path.join(dir, ".gitignore"), "utf8"), ".state/\ntranscripts/\nadvisor/\n");
 });
 
 test("複製：同一個 session 新的覆蓋舊的；原檔已不存在、或新的比舊的少行時保留舊副本", () => {

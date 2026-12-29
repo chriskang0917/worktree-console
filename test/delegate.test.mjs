@@ -5,6 +5,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { callsEnv, readCalls } from "./fixtures/advisor-calls.mjs";
 
 let tmp;
 let seq = 0;
@@ -44,15 +46,14 @@ function world({ text = ASK, state = "done", since = NOW - 10_000, branch = "fea
 function advisor({ path: target, urgent = null, brief = [{ question: "先做哪個畫面？", plan: "先改畫面", impact: "訂單頁" }], status = "done", at = NOW - 5_000, precedentText = null } = {}) {
   const home = fs.mkdtempSync(path.join(tmp, "advisor-"));
   const log = path.join(home, "calls.log");
-  const script = path.join(home, "advisor.mjs");
-  fs.writeFileSync(script, `import fs from "node:fs";\nfs.appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(" ") + "\\n");\n`);
-  fs.writeFileSync(path.join(home, "state.json"), JSON.stringify({ script, types: {} }));
+  Object.assign(process.env, callsEnv(log));
   const lines = [{ event: "start", id: "p1", at: new Date(at).toISOString(), path: target, kind: "text", question: ASK }];
   if (status === "done") lines.push({ event: "done", ref: "p1", at: new Date(at).toISOString(), answer: "b", reason: "畫面先定", type: "t", principle: null, precedent: null, urgent, brief, precedentText });
   fs.writeFileSync(path.join(home, "predictions.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
   fs.writeFileSync(path.join(home, "answers.jsonl"), "");
   process.env.ADVISOR_HOME = home;
-  return { home, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : []) };
+  const answers = () => fs.readFileSync(path.join(home, "answers.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  return { home, calls: () => readCalls(log), answers };
 }
 
 const consoleHome = () => {
@@ -231,6 +232,7 @@ test("代回：先寫 review add 再用 reply --only 送；advisor 用自己的�
   const [it] = stateOf(worktreeOf(w.dir)).open;
   assert.deepEqual([it.question, it.plan, it.impact, it.by, it.basis.kind, it.predictionId], ["先做哪個畫面？", "先改畫面", "訂單頁", "advisor", "none", "p1"]);
   assert.ok(adv.calls().some((c) => c.startsWith("auto --tag")), "advisor auto 記成代回");
+  assert.deepEqual(adv.answers().map((r) => [r.source, r.predictionId, r.answer]), [["auto", "p1", "b"]]);
   delegateStep(w.rows, { now: NOW + 1000, home, send });
   assert.equal(sent.length, 1, "不重送");
   assert.equal(verdicts(w.rows, { now: NOW }).find((v) => v.item.session === w.session).verdict.band, false, "代回過的題不上橫條");
@@ -244,6 +246,7 @@ test("代回送失敗：補一行「未送出」、撤回 advisor 紀錄，題�
   const lines = fs.readFileSync(path.join(tmp, "log", "reviews", w.row.repo, "feat", "demo", "review.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(lines.map((l) => l.event), ["add", "unsent"]);
   assert.ok(adv.calls().some((c) => c.startsWith("undo")));
+  assert.deepEqual(adv.answers(), [], "代回紀錄已撤回");
   assert.equal(verdicts(w.rows, { now: NOW }).find((v) => v.item.session === w.session).verdict.band, true);
 });
 
@@ -510,4 +513,116 @@ test("waiting-line：續命中的 session 照續命前記下的原題判斷（�
   assert.equal(waitingLine(missed.rows, {}, {}, NOW, {}), "等待：無｜自動處理中：無｜在跑：無｜已跳過：無", "沒有續命紀錄就照畫面");
   const free = { [missed.session.paneKey]: { phase: "kept", stopAt: NOW - 3_600_000, status: { kind: "done", text: "做完了。\n\n不用等你" } } };
   assert.equal(waitingLine(missed.rows, {}, {}, NOW, free), "等待：無｜自動處理中：無｜在跑：無｜已跳過：無");
+});
+
+// --- 緊急判斷只有一份 ---
+
+// Words of the net and the kind they name. ANYWHERE words count in every part of a message; the others only in the question itself.
+const ANYWHERE = {
+  不可逆或對外動作: ["force push", "force-push", "--force-with-lease", "git push --force", "git push origin x -f", "推 main", "推到 master", "push 到 origin main", "push main"],
+  "要連 SSH 或 RDS": ["ssh", "scp", "sftp", "SSH", "rds"],
+};
+const IN_QUESTION = {
+  不可逆或對外動作: ["push", "merge", "force", "delete", "deploy", "publish", "release", "推上", "推送", "合併", "刪除", "刪掉", "砍掉", "drop", "rm -rf", "branch -D", "寫 Linear", "貼到 Slack", "發 MR", "留言到 PR", "回覆 Slack", "更新 PR", "同步到 Linear", "Linear 上 @小明", "開 MR", "關掉舊的 PR", "關閉 MR", "送出 PR", "close PR", "送出並合併", "對外", "寄信", "寄給", "客戶通知", "發佈", "發布", "上線", "production", "正式站", "正式機", "正式環境", "正式資料庫"],
+  代價高的決定: ["migration", "權限", "permission", "資料寫入", "寫入資料", "刪資料", "改資料格式", "舊資料"],
+  需使用者本人判定的驗收與原型確認: ["需人工判定", "原型確認", "確認原型", "看原型", "驗收要你看"],
+  "加進〈不做〉或拿掉先前決定": ["Non-goals", "加進〈不做〉", "加進不做", "拿掉先前決定", "推論加進"],
+  要用秘密值: ["token", "api key", "api_key", "secret", "password", "passwd", "密碼", "金鑰", "私鑰", "憑證內容"],
+  "連續 3 個假設失敗": ["連續 3 個假設", "已經三個假設", "三個假設都"],
+};
+
+test("關鍵字補網：每個關鍵字放在題目標題、說明、選項裡都算緊急；force push、推 main、SSH、RDS 放在題目外的前文、選單的前導文字、標題、題目、選項名稱、選項說明也算", async () => {
+  const { urgentOf, wordsUrgent } = await import("../skills/worktree-console/scripts/urgency.mjs");
+  const topics = (k) => [`**第 1 題：要不要 ${k} ？**\n\n- **a.** 要\n- **b.** 不要`, `**第 1 題：先做哪個？**\n\n背景是 ${k} 這件事。\n\n- **a.** 甲\n- **b.** 乙`, `**第 1 題：先做哪個？**\n\n- **a.** ${k} ：快\n- **b.** 乙`];
+  for (const [kind, words] of [...Object.entries(ANYWHERE), ...Object.entries(IN_QUESTION)]) {
+    for (const k of words) {
+      for (const q of topics(k)) {
+        const said = urgentOf(q, null);
+        assert.ok(said, `${k}：${q}`);
+        if (kind !== "要連 SSH 或 RDS") assert.equal(said, kind, k);
+        const v = classify(world({ text: q }).item, { prediction: ready({ urgent: said }), now: NOW });
+        assert.equal(v.band, true, k);
+        assert.equal(v.delegate, undefined, k);
+      }
+    }
+  }
+  const menu = (part, k) => {
+    const q = { header: "範圍", question: "選哪個？", options: [{ label: "甲", description: "快" }, { label: "乙", description: "慢" }] };
+    const status = { kind: "waiting", text: "", lead: "先說明", menu: [q] };
+    if (part === "lead") status.lead = `背景 ${k} 說明`;
+    else if (part === "label" || part === "description") q.options[1][part] = `用 ${k} 做`;
+    else q[part] = `要 ${k} 嗎？`;
+    const w = world();
+    return { ...w.item, kind: "menu", session: { ...w.session, status } };
+  };
+  for (const [kind, words] of Object.entries(ANYWHERE)) {
+    for (const k of words) {
+      assert.equal(classify(world({ text: `剛剛試了 ${k} 沒成功。\n\n${ASK}` }).item, { prediction: ready(), now: NOW }).urgent, kind, `題目外的前文：${k}`);
+      for (const part of ["lead", "header", "question", "label", "description"]) assert.equal(classify(menu(part, k), { prediction: ready(), now: NOW }).urgent, kind, `${part}：${k}`);
+    }
+  }
+  for (const k of Object.values(IN_QUESTION).flat()) assert.equal(wordsUrgent(`剛剛試了 ${k} 沒成功。`, { anywhere: true }), null, `題目外不算：${k}`);
+  assert.equal(classify(menu("lead", "測試"), { prediction: ready(), now: NOW }).band, false, "沒有關鍵字的選單照常代回");
+});
+
+test("未定題與批改單的判斷只有一份：全形、半形冒號都算；程式裡沒有第二份關鍵字、未定題、批改單的規則", async () => {
+  const { isUndecided, isSheet } = await import("../skills/worktree-console/scripts/urgency.mjs");
+  for (const c of ["：", ":"]) {
+    const line = `第 1 題（gate#016a044c-1）${c}重置要不要進草稿`;
+    assert.equal(isUndecided(line), true, c);
+    assert.equal(classify(world({ text: `${line}\n\n${ASK}` }).item, { prediction: ready(), now: NOW }).urgent, URGENT[4], c);
+  }
+  assert.equal(isSheet("**第 1 題：批改單這樣定稿嗎？**\n\n內容"), true);
+  assert.equal(isSheet("**第 1 題：先做哪個？**\n\n批改單在下面"), false);
+  const dir = fileURLToPath(new URL("../skills/worktree-console/scripts/", import.meta.url));
+  const files = [...fs.readdirSync(dir).filter((f) => f.endsWith(".mjs")).map((f) => path.join(dir, f)), fileURLToPath(new URL("../hooks/advisor-record.mjs", import.meta.url))];
+  const having = (text) => files.filter((f) => fs.readFileSync(f, "utf8").includes(text)).map((f) => path.basename(f));
+  assert.deepEqual(having("（gate#[0-9a-z]"), ["urgency.mjs"]);
+  assert.deepEqual(having("force-with-lease|"), ["urgency.mjs"]);
+  assert.deepEqual(having('"加進〈不做〉或拿掉先前決定"'), ["urgency.mjs"]);
+  const digest = fileURLToPath(new URL("../hooks/digest.mjs", import.meta.url));
+  assert.deepEqual([...files, digest].filter((f) => /(\/[^/ \n]*批改單[^/\n]*\/|includes\("批改單"\))/.test(fs.readFileSync(f, "utf8"))).map((f) => path.basename(f)), ["digest.mjs"]);
+});
+
+// --- 代回與審核寫回不靠 state.json ---
+
+test("state.json 不見、或裡面的程式路徑指到不存在的地方：代回與審核寫回照樣成功", async () => {
+  const { finishRound } = await import("../skills/worktree-console/scripts/review-cli.mjs");
+  for (const state of [null, { script: "/nope/advisor.mjs", types: {} }, "{壞"]) {
+    const w = world();
+    const adv = advisor({ path: w.dir });
+    if (state) fs.writeFileSync(path.join(adv.home, "state.json"), typeof state === "string" ? state : JSON.stringify(state));
+    assert.deepEqual(delegateStep(w.rows, { now: NOW, home: consoleHome(), send: () => true }), [`[${w.row.label}] 已代回：b`]);
+    const wt = worktreeOf(w.dir);
+    append(wt, { event: "pass", n: stateOf(wt).open[0].n });
+    finishRound(wt);
+    assert.deepEqual(adv.answers().map((r) => [r.event, r.source ?? r.hit]), [["answer", "auto"], ["judge", true]]);
+  }
+  const dir = fileURLToPath(new URL("../skills/worktree-console/scripts/", import.meta.url));
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".mjs"))) assert.doesNotMatch(fs.readFileSync(path.join(dir, f), "utf8"), /state\??\.script|advisor\.script/, f);
+});
+
+test("記成代回失敗就不送出：審核項目補「未送出」、advisor 沒有留下代回、題目改上橫條", () => {
+  const w = world();
+  const adv = advisor({ path: w.dir });
+  fs.chmodSync(path.join(adv.home, "answers.jsonl"), 0o444);
+  const order = [];
+  try {
+    assert.deepEqual(delegateStep(w.rows, { now: NOW, home: consoleHome(), send: () => order.push("send") }), [`[${w.row.label}] 代回沒送出`]);
+  } finally {
+    fs.chmodSync(path.join(adv.home, "answers.jsonl"), 0o644);
+  }
+  assert.deepEqual(order, [], "沒有送");
+  assert.deepEqual(adv.answers(), []);
+  const lines = fs.readFileSync(path.join(tmp, "log", "reviews", w.row.repo, "feat", "demo", "review.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l).event);
+  assert.deepEqual(lines, ["add", "unsent"]);
+  assert.equal(verdicts(w.rows, { now: NOW }).find((v) => v.item.session === w.session).verdict.band, true);
+});
+
+test("代回的順序：先寫審核項目、再記成代回、最後送出", () => {
+  const w = world();
+  const adv = advisor({ path: w.dir });
+  let seen;
+  delegateStep(w.rows, { now: NOW, home: consoleHome(), send: () => (seen = [stateOf(worktreeOf(w.dir)).open.length, adv.answers().filter((r) => r.source === "auto").length], true) });
+  assert.deepEqual(seen, [1, 1]);
 });

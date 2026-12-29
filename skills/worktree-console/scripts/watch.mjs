@@ -30,6 +30,7 @@ import { DIGEST_WAIT_MS, bandView, loadFocus, modsActive, reportWithDigest, stop
 import { answeredStops, commitLog, logEvent, registerConsole, sessionFor, stopLogged } from "./log.mjs";
 import { gitScene } from "./git-scene.mjs";
 import { trialStep } from "./automation.mjs";
+import { backupRecords } from "./advisor-move.mjs";
 import { delegateStep, verdicts } from "./delegate.mjs";
 import { flushOutbox } from "./review-deliver.mjs";
 import { prNoteStep } from "./pr-note.mjs";
@@ -151,6 +152,7 @@ for (;;) {
   flushRenames(data.rows, data.terminals, manager);
   const start = first && values.baseline === undefined;
   commitLog(start ? { force: true, reason: "中控台啟動" } : {});
+  backupRecords();
   first = false;
   const current = snapshot(data.rows);
   if (start) baseline = unreported(data.rows, current);
