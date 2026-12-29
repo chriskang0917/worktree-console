@@ -3703,12 +3703,12 @@ test("SKILL.md 瘦身：〈用到才讀〉的觸發詞和檔名在同一列，�
 
 test("SKILL.md 瘦身：腳本一覽每個子指令都在 scripts.md，SKILL.md 加 references 記載的子指令和 main 一樣", async () => {
   const lines = skillText("references/scripts.md").split("\n");
-  const subs = ["board", "after-send", "detail", "resolve", "answer", "send", "nickname", "rename", "asks", "qa", "waiting-line", "layout", "stage", "review add", "review sheet", "review data"];
+  const subs = ["board", "after-send", "detail", "resolve", "answer", "send", "nickname", "rename", "asks", "asked-before", "qa", "waiting-line", "layout", "stage", "review add", "review sheet", "review data"];
   for (const sub of subs) assert.ok(lines.some((l) => new RegExp(`^\\| \`console\\.mjs ${sub}[ \\\\\`]`).test(l)), `scripts.md 少了 ${sub} 那列`);
   assert.ok(lines.some((l) => l.startsWith("| `node <base>/scripts/involvement.mjs ")));
   assert.ok(lines.some((l) => l.startsWith("| `watch.mjs ")));
   const { documentedSubcommands } = await import("../skills/worktree-console/scripts/console-usage.mjs");
-  const onMain = ["prompt", "board", "archived", "todo", "after-send", "detail", "resolve", "answer", "send", "nickname", "rename", "asks", "qa", "waiting-line", "layout", "stage", "review", "reply", "archive", "repo-match", "ask", "ask-tab", "close-check", "close", "focus", "unarchive", "handoff", "open", "start", "move", "misjudge", "await-start", "title", "report", "prune", "intent"];
+  const onMain = ["prompt", "board", "archived", "todo", "after-send", "detail", "resolve", "answer", "send", "nickname", "rename", "asks", "asked-before", "qa", "waiting-line", "layout", "stage", "review", "reply", "archive", "repo-match", "ask", "ask-tab", "close-check", "close", "focus", "unarchive", "handoff", "open", "start", "move", "misjudge", "await-start", "title", "report", "prune", "intent"];
   assert.deepEqual(documentedSubcommands(skillDir).sort(), onMain.sort());
 });
 

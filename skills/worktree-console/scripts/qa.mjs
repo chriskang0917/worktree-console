@@ -47,7 +47,7 @@ const clip = (text) => {
   return chars.length > CELL ? `${chars.slice(0, CELL - 1).join("")}…` : chars.join("");
 };
 
-function readAnswers(home) {
+export function readAnswers(home) {
   let text;
   try {
     text = fs.readFileSync(path.join(home, "answers.jsonl"), "utf8");
