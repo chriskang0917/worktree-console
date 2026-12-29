@@ -138,21 +138,28 @@ function liveWorktree(p) {
   return wt;
 }
 
-// Every session with items on its sheet, 必問 first; two sessions in one worktree are two cells.
+// What only goes on the list, one the user changed among them until it is sent.
+const onList = (st) => st.items.filter((x) => x.tier === "list" && !x.closed && !x.voided);
+
+// Every session with items: 必問 first, then the rest to review, then those with a list only. `items` wait for the user, `listed` never do;
+// `due` says there is something to review or to send. Two sessions in one worktree are two cells.
 export function reviewCells({ now = Date.now(), events = readEvents(now - 60 * 86400_000), every = everyWorktree() } = {}) {
   const names = readNames();
   const cells = [];
   for (const { wt: recorded, st } of every.list) {
-    if (!st.open.length) continue;
+    const list = onList(st);
+    if (!st.open.length && !list.length) continue;
     const wt = liveWorktree(recorded.path);
     if (!wt || wt.path !== recorded.path) continue;
     const groups = new Map();
-    for (const x of st.open) {
+    for (const x of [...st.open.filter((x) => x.tier !== "list"), ...list]) {
       const s = sessionNow(x.session, events);
       groups.set(s, [...(groups.get(s) ?? []), x]);
     }
     let i = 0;
-    for (const [session, open] of groups) {
+    for (const [session, all] of groups) {
+      const open = all.filter((x) => x.tier !== "list");
+      const listed = all.filter((x) => x.tier === "list").sort((a, b) => a.n - b.n);
       i++;
       const m = cellMeta(wt, st, session, events, now);
       const items = [...open].sort((a, b) => (b.tier === "must") - (a.tier === "must") || a.n - b.n);
@@ -160,7 +167,7 @@ export function reviewCells({ now = Date.now(), events = readEvents(now - 60 * 8
         key: cellKey(wt.path, session),
         path: wt.path,
         session,
-        sessions: [...new Set(open.map((x) => x.session))],
+        sessions: [...new Set(all.map((x) => x.session))],
         id: m.tag ?? `${tagOf(wt, names)}${groups.size > 1 ? `#${i}` : ""}`,
         title: m.title,
         goal: m.goal,
@@ -169,12 +176,14 @@ export function reviewCells({ now = Date.now(), events = readEvents(now - 60 * 8
         step: m.step,
         none: m.none,
         stopped: gated({ open }),
+        due: open.length > 0 || listed.some((x) => x.status === "edited"),
         items: items.map((x) => itemView(x, now)),
+        listed: listed.map((x) => itemView(x, now)),
       });
     }
   }
   const must = (c) => c.items.some((x) => x.tier === "must");
-  return { cells: cells.sort((a, b) => must(b) - must(a)), broken: every.broken };
+  return { cells: cells.sort((a, b) => must(b) - must(a) || b.due - a.due), broken: every.broken };
 }
 
 // How many items wait and in how many sessions, for the reminder line; no page data is built.

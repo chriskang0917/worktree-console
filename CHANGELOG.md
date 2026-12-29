@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.29.0
+
+- feat(console): show 只列清單 decisions on the review page in a folded section, laid out like the others; they are not counted, reminded or held back from merging, and can still be changed there
+- feat(console): `review add` needs `--why`, `--then` and `--else` for every decision, 只列清單 included
+
 ## 1.28.0
 
 - feat(console): sort recorded decisions into 必問, 每天看 and 只列清單 by rule, so far fewer need a keypress; only 必問 holds back edits, and unreviewed items hold back merging

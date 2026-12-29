@@ -5,6 +5,8 @@ const $ = (q) => document.querySelector(q);
 
 let S = null;
 let cur = location.hash.slice(1) || null;
+// Opened by hand: a session with nothing to review stays on screen.
+let picked = !!cur;
 let lost = false;
 let held = false;
 let composing = false;
@@ -12,11 +14,14 @@ const ui = new Map();
 const fresh = new Set();
 const local = (id) => ui.get(id) ?? ui.set(id, { open: new Set(), ask: "", eval: "" }).get(id);
 
+const every = (c) => [...c.items, ...c.listed];
+// Items on the list never wait.
 const wait = (c) => c.items.filter((x) => x.status === "pending");
-const count = (c, s) => c.items.filter((x) => x.status === s).length;
+const count = (c, s) => every(c).filter((x) => x.status === s).length;
+const due = (c) => !c.sent && (c.items.length > 0 || c.listed.some((x) => x.status === "edited"));
 const stopped = (c) => c.items.some((x) => x.tier === "must" && x.status === "pending");
 const cell = () => S.cells.find((c) => c.key === cur);
-const itemOf = (id) => S.cells.flatMap((c) => c.items).find((x) => x.id === id);
+const itemOf = (id) => S.cells.flatMap(every).find((x) => x.id === id);
 
 // --- pictures: the server sends words and shapes, never markup ---
 
@@ -57,7 +62,8 @@ function item(x, no, all) {
     const how = x.status === "edited" ? `調整為：${E(x.edit)}` : `${ic.ok}${x.status === "dismissed" ? " 已收掉" : " 通過"}`;
     return `<div class="did"><div><b class="${x.status === "edited" ? "go" : "fin"}">${how}</b><p>${E(x.question)}</p></div>${button("undo", x, "復原", "text")}</div>`;
   }
-  const kind = x.voided ? "已作廢" : x.tier === "must" ? `必問：${E(x.tierWhy)}` : x.fromConsole ? "每天看，中控台代你回的" : "每天看";
+  const listed = x.tier === "list";
+  const kind = x.voided ? "已作廢" : listed ? `只列清單：${E(x.tierWhy)}` : x.tier === "must" ? `必問：${E(x.tierWhy)}` : x.fromConsole ? "每天看，中控台代你回的" : "每天看";
   const head = `<h3>${E(x.question)}</h3><p class="no"><span>第 ${no} 件，共 ${all} 件</span><span class="${x.tier === "must" && !x.voided ? "stop" : ""}">${kind}</span></p>`;
   if (x.voided) return `<article class="q">${head}<p class="v">子 session 把這件作廢了，原因是「${E(x.voided)}」。按「收掉」就結案。</p><div class="acts">${button("gone", x, "收掉")}</div></article>`;
   const u = local(x.id);
@@ -65,7 +71,7 @@ function item(x, no, all) {
   const altHead = x.altHead || (x.help === "wait" ? "還在準備" : "沒有寫");
   const acts = u.edit
     ? `<form data-id="${E(x.id)}" data-f="eval" class="ed"><label for="e-${E(x.id)}">調整為</label><textarea id="e-${E(x.id)}" rows="3">${E(u.eval)}</textarea><div class="acts"><button class="main">存下調整</button>${button("close", x, "取消", "", 'type="button"')}</div></form>`
-    : `<div class="acts">${button("pass", x, "通過", "main", `aria-label="通過：${E(x.plan)}"`)}${button("edit", x, "調整為")}${button("help", x, u.help ? "收起說明" : "看不懂", "", `aria-expanded="${!!u.help}"`)}</div>`;
+    : `<div class="acts">${listed ? "" : button("pass", x, "通過", "main", `aria-label="通過：${E(x.plan)}"`)}${button("edit", x, "調整為")}${button("help", x, u.help ? "收起說明" : "看不懂", "", `aria-expanded="${!!u.help}"`)}</div>`;
   const more = `<dl class="kv"><dt>影響範圍</dt><dd>${E(x.impact)}</dd><dt>依據</dt><dd>${E(x.basis)}</dd>${x.raw ? `<dt>當時的原文</dt><dd class="raw">${E(x.raw)}</dd>` : ""}</dl>`;
   return `<article class="q">${head}
  <dl class="kv"><dt>為什麼要決定</dt><dd>${E(x.why || "說明還在準備。")}</dd></dl>
@@ -73,6 +79,8 @@ function item(x, no, all) {
  ${acts}${u.help ? help(x) : ""}
  ${fold(x, "more", `影響範圍與依據${x.raw ? "、當時的原文" : ""}`, more, "more")}</article>`;
 }
+
+const list = (c) => (c.listed.length ? fold({ id: c.key }, "list", `只列清單（${c.listed.length} 件）`, `<p class="hint">已經照做，不用按。想改哪一件，按那件的「調整為」再送出。</p>${c.listed.map((x, i) => item(x, i + 1, c.listed.length)).join("")}`, "list") : "");
 
 // --- the page ---
 
@@ -84,8 +92,8 @@ function drawSide() {
   const list = cells
     .map((c) => {
       const n = wait(c).length;
-      const st = c.sent ? `${ic.ok} 已送出` : c.sending ? `${ic.go} 正在送出` : stopped(c) ? `${ic.stop} 停著等你審` : n ? `${ic.go} 照做中，合併前要審完` : `${ic.ok} 審完了，還沒送出`;
-      return `<li><button data-a="open" data-id="${E(c.key)}" aria-current="${c.key === cur}"><span class="id"><span>${E(c.id)}</span><span>${n ? `${n} 件待審` : ""}</span></span><span class="ti">${E(c.title)}</span><span class="st ${c.sent ? "fin" : stopped(c) ? "stop" : ""}">${st}</span><span class="where">${E(c.repo)}　${E(c.name)}${c.none ? "，沒有票" : ""}</span>${fresh.has(c.key) ? '<span class="new">你問的有回答了</span>' : ""}</button></li>`;
+      const st = c.sent ? `${ic.ok} 已送出` : c.sending ? `${ic.go} 正在送出` : !due(c) ? "只列清單，不用審" : stopped(c) ? `${ic.stop} 停著等你審` : n ? `${ic.go} 照做中，合併前要審完` : `${ic.ok} 審完了，還沒送出`;
+      return `<li><button data-a="open" data-id="${E(c.key)}" aria-current="${c.key === cur}"><span class="id"><span>${E(c.id)}</span><span>${n ? `${n} 件待審` : due(c) || c.sent ? "" : `${c.listed.length} 件`}</span></span><span class="ti">${E(c.title)}</span><span class="st ${c.sent ? "fin" : stopped(c) ? "stop" : ""}">${st}</span><span class="where">${E(c.repo)}　${E(c.name)}${c.none ? "，沒有票" : ""}</span>${fresh.has(c.key) ? '<span class="new">你問的有回答了</span>' : ""}</button></li>`;
     })
     .join("");
   const nav = $("nav");
@@ -98,25 +106,29 @@ function drawMain() {
   held = false;
   const M = $("main");
   const c = cell();
-  if (!S.cells.some((x) => !x.sent)) {
-    M.innerHTML = `<div class="empty"><h2>都審完了</h2><p>可以關掉這一頁。下次提醒是 ${E(S.next)}。</p></div>`;
+  if (!c) {
+    M.innerHTML = `<div class="empty"><h2>都審完了</h2><p>可以關掉這一頁。下次提醒是 ${E(S.next)}。</p>${S.cells.some((x) => x.listed.length) ? "<p>左邊還能看各個 session 只列清單的件。</p>" : ""}</div>`;
     return;
   }
   const sum = `${count(c, "passed")} 件通過、${count(c, "edited")} 件調整`;
   const top = `<div class="top"><h2>${E(c.id)}　${E(c.title)}</h2><p>${E(c.goal || "找不到這個工作的目標檔，也沒有開工時的描述。")}</p><p class="meta">${E(c.repo)}　session：${E(c.name)}　${E(c.step)}${c.none ? "　沒有票" : ""}</p>${stopped(c) ? `<p class="stop">${ic.stop} 這個 session 停著，審完 ${wait(c).filter((x) => x.tier === "must").length} 件必問才能繼續改檔</p>` : ""}</div>`;
   if (c.sent) {
-    M.innerHTML = `${top}<div class="send"><p>已送出：${c.passed} 件通過、${c.edited} 件調整${c.queued ? "。它現在正在工作，停下時會收到" : ""}</p></div>`;
+    M.innerHTML = `${top}<div class="send"><p>已送出：${c.passed} 件通過、${c.edited} 件調整${c.queued ? "。它現在正在工作，停下時會收到" : ""}</p></div>${list(c)}`;
+    return;
+  }
+  if (!due(c)) {
+    M.innerHTML = `${top}${list(c)}`;
     return;
   }
   const left = wait(c).length;
-  M.innerHTML = `${top}${c.items.map((x, i) => item(x, i + 1, c.items.length)).join("")}<div class="send"><button class="main" data-a="send" data-id="${E(c.key)}" ${left || c.sending ? "disabled" : ""}>送出 ${E(c.id)} 的審核</button><p>${left ? `還有 ${left} 件沒審` : c.sending ? "正在送出…" : sum}</p></div>`;
+  M.innerHTML = `${top}${c.items.map((x, i) => item(x, i + 1, c.items.length)).join("")}${list(c)}<div class="send"><button class="main" data-a="send" data-id="${E(c.key)}" ${left || c.sending ? "disabled" : ""}>送出 ${E(c.id)} 的審核</button><p>${left ? `還有 ${left} 件沒審` : c.sending ? "正在送出…" : sum}</p></div>`;
 }
 
 const typing = () => composing || !!document.activeElement?.matches?.("main textarea");
 
 function draw({ mine = false } = {}) {
   if (!S) return;
-  if (!cell()) cur = (S.cells.find((c) => !c.sent) ?? S.cells[0])?.key ?? null;
+  if (!cell() || (!picked && !due(cell()))) cur = S.cells.find(due)?.key ?? null;
   drawSide();
   // Words being typed are never redrawn under the person: the rest catches up once the field is left.
   if (!mine && typing()) held = true;
@@ -156,6 +168,7 @@ async function settle(a, id, to) {
 const doing = {
   open(key) {
     cur = key;
+    picked = true;
     fresh.delete(key);
     history.replaceState(null, "", `#${key}`);
     draw({ mine: true });
@@ -225,11 +238,9 @@ events.addEventListener("state", (e) => {
   const c = cell();
   // The session just sent: on to the next one that waits.
   if (c?.sent && was === cur) {
-    const next = S.cells.find((x) => !x.sent);
-    if (next) {
-      cur = next.key;
-      $("main").scrollTop = 0;
-    }
+    cur = S.cells.find(due)?.key ?? null;
+    picked = false;
+    $("main").scrollTop = 0;
   }
   was = c && !c.sent ? c.key : null;
   draw();
@@ -243,7 +254,7 @@ events.addEventListener("answer", (e) => {
   if (p) p.textContent = a.a || STATE[a.state];
 });
 events.addEventListener("answered", (e) => {
-  const c = S.cells.find((x) => x.items.some((y) => y.id === JSON.parse(e.data).item));
+  const c = S.cells.find((x) => every(x).some((y) => y.id === JSON.parse(e.data).item));
   if (c && c.key !== cur) {
     fresh.add(c.key);
     drawSide();
