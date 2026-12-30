@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.33.0
+
+- feat(console): send the console back when a status or advice rests on no recent lookup
+
 ## 1.32.0
 
 - feat(console): keep the review page at one fixed address and list only open sessions
