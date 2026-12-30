@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { readManaged } from "../skills/worktree-console/scripts/log.mjs";
 import { askFirstCheck } from "./ask-first.mjs";
 import { askFormatCheck } from "./ask-format.mjs";
+import { freshCheck } from "./fresh-check.mjs";
 import { layoutCheck } from "./layout-check.mjs";
 import { KEEPALIVE_REPLY, KEEPALIVE_TEXT } from "./keepalive-text.mjs";
 
@@ -813,8 +814,9 @@ async function stop(input) {
   if (!st.pending) {
     let reason = await askFormatCheck(input);
     if (!reason && input.transcript_path) {
-      const read = { entries: () => readEntries(input.transcript_path) };
-      reason = [askFirstCheck(input, read), layoutCheck(input, read)].filter(Boolean).join("\n\n");
+      let entries;
+      const read = { entries: () => (entries ??= readEntries(input.transcript_path)) };
+      reason = [askFirstCheck(input, read), freshCheck(input, read), layoutCheck(input, read)].filter(Boolean).join("\n\n");
     }
     if (reason) return block(reason);
   }

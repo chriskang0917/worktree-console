@@ -188,6 +188,18 @@ Two keys of `config.json`; these are the defaults:
 - **reviewTimes:** checked once at each of these times; you are reminded, and the page opens, only when something waits.
 - **confirmPageRepos:** repos that show you a confirmation page of their own. Decisions about visuals and wording made during the work are only listed there, and reviewed daily elsewhere.
 
+### How long a status check stays valid
+
+Before the console replies, the Stop hook checks that every ticket, session, MR, CI or deploy status it states was looked up recently, and that its advice names a source. If not, the console is sent back to look, at most once a turn. Set how long a lookup counts in `config.json`, in minutes; the default is 10:
+
+```json
+{
+  "statusFreshMinutes": 10
+}
+```
+
+The next reply uses the new value. After a restart, handoff or resume everything has to be looked up again, however recent. The hook can only tell that a lookup ran, not that it was read correctly. It only acts in the console's own tab.
+
 ### Repo abbreviations
 
 When the same ticket runs in several repos, the board puts a short form of the repo after the ticket: `SARA-7063-fe` and `SARA-7063-be` for `sara-v2-frontend` and `sara-v2-backend`. By default the words every one of those repo names starts with are dropped and `frontend` / `backend` become `fe` / `be`; a repo name with neither keeps what is left (`acme-billing` next to `acme-admin-portal` gives `billing`). Set your own short forms with `repoAbbreviations`:

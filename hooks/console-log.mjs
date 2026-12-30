@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { freshSessionStart } from "./fresh-check.mjs";
 import { watcherPrompt } from "../skills/worktree-console/scripts/lib.mjs";
 import { recordWords } from "../skills/worktree-console/scripts/asked.mjs";
 import { clip, logEvent, managedTarget } from "../skills/worktree-console/scripts/log.mjs";
@@ -64,6 +65,7 @@ try {
   const handle = term?.handle;
   const input = readStdin();
   const cwd = input.cwd ? realpath(input.cwd) : null;
+  if (command === "session-start" && handle) freshSessionStart(input);
   const target = handle && cwd && !consoleHandles().includes(handle) && !consoleTakeover(handle) ? managedTarget(cwd, handle) : null;
   if (command === "user-prompt" && handle && consoleHandles().includes(handle)) recordWords(input);
   if (target) {

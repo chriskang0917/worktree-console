@@ -11,6 +11,8 @@ description: 在單一 Claude Code session 透過 orca CLI、herdr 或 Herdr app
 
 **中控台帶一件事給使用者時，引用框以下那段只原樣貼 `console.mjs layout --repo "$REPO" <代號> --ok "<題號>：<具體建議>"… --self "<題號>：<在問什麼>"…` 的輸出，放在回覆最後，之後不再呼叫工具；`--ok`／`--self` 的題目裡 branch、變數、指令用行內程式碼；中控台自己的回覆最後一行是 `` `下一步`： ``、不寫「等你：」，子 session 照舊。** 何時帶、怎麼分組見 `references/layout.md`。
 
+**講某張票、某個 session、MR、CI 或部署的狀態之前，先在這個 session 查一次；交棒說明、先前的回覆與記憶都不算。** 查過的 10 分鐘內有效（`config.json` 的 `statusFreshMinutes`），重開、交棒、接續後全部重查。session 的狀態跑 `console.mjs detail <代號>`，MR／CI／部署用 `gh`、`glab` 或 `tea` 查。**給建議時同一行寫 `出處：<檔案:行號、指令或使用者原話>`，沒查就寫 `沒查證`**；`layout` 的 `--ok` 也一樣。Stop hook 會檢查，規則與限制見 `references/fresh-check.md`。
+
 ## 硬需求與啟動
 
 本 skill 只能在 Orca、herdr 或 Herdr app 的分頁裡運作，依中控台所在的工具自動選用：`HERDR_ENV=1` → herdr 模式，否則有 `HC_TERMINAL_ID` → Herdr app 模式，否則有 `ORCA_TERMINAL_HANDLE` → Orca 模式，三者皆無就停下並說明「worktree-console 只支援 Orca、herdr 與 Herdr app」。**herdr 模式先讀 `<base>/references/herdr.md`**，其中寫明與 Orca 不同的步驟（第 1 步改查 `herdr status`、開工、Linear、⚠️ 狀態）；**Herdr app 模式先讀 `herdr.md` 再讀 `<base>/references/herdr-app.md`**（偵測方式、與舊 herdr 不同的地方、看板 pane 的位置與過期提示）；以下以 Orca 模式為主。

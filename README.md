@@ -192,6 +192,18 @@ advisor 預設不開：沒開之前不預測、不代回，所有題目都當下
 - **reviewTimes：** 每天在這些時間檢查一次，有件待審才提醒並打開審核頁。
 - **confirmPageRepos：** 做完會另外給你看確認頁的 repo。動工後的畫面與文字決定在這些 repo 只列清單，在其他 repo 每天看。
 
+### 狀態查證的有效時間
+
+中控台回覆前，Stop hook 會檢查它講的票、session、MR、CI、部署狀態是不是剛查過，以及它給的建議有沒有附出處；沒有就退回去重查，同一輪最多退一次。查證多久算過期在 `config.json` 設，單位是分鐘，預設 10：
+
+```json
+{
+  "statusFreshMinutes": 10
+}
+```
+
+改完下一則回覆就生效。重開、交棒或接續 session 後，不管幾分鐘都要重查。hook 只能確認有查過，不能確認讀對了。只作用在中控台的分頁。
+
 ### repo 縮寫
 
 同一張票開在好幾個 repo 時，看板在票號後面接 repo 的縮寫：`sara-v2-frontend` 和 `sara-v2-backend` 顯示成 `SARA-7063-fe` 和 `SARA-7063-be`。預設會去掉這幾個 repo 名稱相同的開頭，再把 `frontend`／`backend` 縮成 `fe`／`be`；兩個字都沒有的 repo 名稱就留下剩下的部分（`acme-billing` 和 `acme-admin-portal` 並列時顯示 `billing`）。要用自己的縮寫，設定 `repoAbbreviations`：
