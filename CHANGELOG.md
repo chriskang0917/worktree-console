@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.32.0
+
+- feat(console): keep the review page at one fixed address and list only open sessions
+
 ## 1.31.0
 
 - feat(console): the advisor (background predictions, auto-reply records, hit rates, trial report) now ships with this plugin; its commands and output stay the same
