@@ -9,12 +9,12 @@ const LOOKUP = /console\.mjs["']?\s+asked-before\s+\S/;
 const LAYOUT = /console\.mjs["']?\s+layout\b/;
 const CONSOLE = fileURLToPath(new URL("../skills/worktree-console/scripts/console.mjs", import.meta.url));
 
-const isNotice = (text) => text.startsWith("<task-notification");
+export const isNotice = (text) => text.startsWith("<task-notification");
 // Read prefixes every line with its number.
-const linesOf = (text) => text.split(/\r?\n/).map((l) => l.replace(/^\s*\d+[\t→]/, "").trim()).filter(Boolean);
+export const linesOf = (text) => text.split(/\r?\n/).map((l) => l.replace(/^\s*\d+[\t→]/, "").trim()).filter(Boolean);
 
 // A turn starts at the user's message or at a background notice that woke the console; tool results, hook feedback and command output do not start one.
-function turnStart(entries) {
+export function turnStart(entries) {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
     if (e.type !== "user" || e.isSidechain || e.isMeta || e.isCompactSummary) continue;
