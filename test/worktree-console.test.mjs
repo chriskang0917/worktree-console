@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { callsEnv, readCalls } from "./fixtures/advisor-calls.mjs";
 import { fileURLToPath } from "node:url";
 import {
   BOARD_WIDTH,
@@ -3455,38 +3456,14 @@ test("Orca 說 done：Stop hook 之後才寫進的只寫紀錄通知、閒置壓
   }
 });
 
-// --- 專注模式的代回倒數 ---
-
-// An advisor home where the waiting question of PROJ-102(question) is predicted `b` and its type is open; the advisor script is a stand-in that logs its calls.
-function advisorFor(dir, { types = { 流程關卡: "open" }, refuse = false } = {}) {
-  const home = fs.mkdtempSync(path.join(tmp, "advisor-"));
-  const log = path.join(home, "calls.log");
-  const script = path.join(home, "fake-advisor.mjs");
-  fs.writeFileSync(script, `import fs from "node:fs";\nconst args = process.argv.slice(2);\nfs.appendFileSync(${JSON.stringify(log)}, args.join(" ") + "\\n");\nif (args[0] === "auto") { if (${refuse}) process.exit(1); console.log("b"); }\n`);
-  fs.writeFileSync(path.join(home, "state.json"), JSON.stringify({ script, countdownSeconds: 15, types }));
-  const at = new Date(1790787800001).toISOString();
-  const target = fs.realpathSync(wt("chris-proj-102-question"));
-  fs.writeFileSync(path.join(home, "predictions.jsonl"), [
-    { event: "start", id: "p1", at, path: target, tag: "PROJ-102(question)", kind: "text", question: "- **A**：先改 API\n- **B**：先改畫面\n\n先做哪個？" },
-    { event: "done", ref: "p1", at, answer: "b", reason: "畫面先定", type: "流程關卡", principle: null, precedent: "h1" },
-  ].map((l) => JSON.stringify(l)).join("\n") + "\n");
-  fs.writeFileSync(path.join(home, "answers.jsonl"), "");
-  return { home, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean) : []), target };
-}
-
 // --- 試營運：到期提醒（watcher） ---
 
-// A stand-in advisor whose trial-report writes the report where the real one would (--final) or to --out, and logs every call.
+// A records folder whose advisor runs are logged; with `fail` the reports folder is a file, so no report can be written.
 function trialAdvisor({ fail = false } = {}) {
   const home = fs.mkdtempSync(path.join(tmp, "trial-advisor-"));
   const log = path.join(home, "calls.log");
-  const script = path.join(home, "fake-advisor.mjs");
-  fs.writeFileSync(
-    script,
-    `import fs from "node:fs";\nimport path from "node:path";\nconst args = process.argv.slice(2);\nfs.appendFileSync(${JSON.stringify(log)}, args.join(" ") + "\\n");\nif (${fail}) process.exit(1);\nconst at = (k) => args[args.indexOf(k) + 1];\nif (args[0] === "trial-report") {\n  const target = args.includes("--out") ? at("--out") : args.includes("--final") ? path.join(${JSON.stringify(home)}, "reports", "trial-" + at("--until") + ".md") : null;\n  if (target) { fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, "# 試營運報告\\n"); console.log(target); }\n}\n`,
-  );
-  fs.writeFileSync(path.join(home, "state.json"), JSON.stringify({ script, countdownSeconds: 15, types: {} }));
-  return { home, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean) : []), final: (until) => path.join(home, "reports", `trial-${until}.md`) };
+  if (fail) fs.writeFileSync(path.join(home, "reports"), "");
+  return { home, env: callsEnv(log), calls: () => readCalls(log), final: (until) => path.join(home, "reports", `trial-${until}.md`) };
 }
 
 function trialHome(automation) {
@@ -3496,7 +3473,7 @@ function trialHome(automation) {
 }
 
 const today = () => localDay(Date.now());
-const watchTrial = (home, adv, extra = {}) => run("watch.mjs", ["--baseline", baselineWith()], { env: { WORKTREE_CONSOLE_HOME: home, ADVISOR_HOME: adv.home, WATCH_TIMEOUT_MS: "150", ...extra } });
+const watchTrial = (home, adv, extra = {}) => run("watch.mjs", ["--baseline", baselineWith()], { env: { WORKTREE_CONSOLE_HOME: home, ADVISOR_HOME: adv.home, ...adv.env, WATCH_TIMEOUT_MS: "150", ...extra } });
 
 test("試營運到期：到期前不提醒、不產報告；到期當天跑 trial-report --final，印「[試營運] 到期，報告：<路徑>」與 baseline 後結束", () => {
   const adv = trialAdvisor();
@@ -3626,9 +3603,6 @@ test("前端完整路徑（走完整）的批改單不接審核單、回單也�
 
 function urgencyAdvisor(done) {
   const home = fs.mkdtempSync(path.join(tmp, "urgent-advisor-"));
-  const script = path.join(home, "advisor.mjs");
-  fs.writeFileSync(script, "");
-  fs.writeFileSync(path.join(home, "state.json"), JSON.stringify({ script, types: {} }));
   const at = new Date(1790787800001).toISOString();
   const lines = [{ event: "start", id: "p1", at, path: QWT(), tag: "PROJ-102(question)", kind: "text", question: "先做哪個？" }];
   if (done) lines.push({ event: "done", ref: "p1", at, answer: "b", reason: "r", type: "t", principle: null, precedent: null, ...done });

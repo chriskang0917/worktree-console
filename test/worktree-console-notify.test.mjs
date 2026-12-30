@@ -630,8 +630,6 @@ function advisorFor(w, b, topic) {
   stopAgain(w, 1, [{ ...user("做事"), timestamp: now }, { ...said(topic), timestamp: now }]);
   const advisor = path.join(w.dir, "advisor");
   fs.mkdirSync(advisor, { recursive: true });
-  fs.writeFileSync(path.join(advisor, "advisor.mjs"), "");
-  fs.writeFileSync(path.join(advisor, "state.json"), JSON.stringify({ script: path.join(advisor, "advisor.mjs"), types: {} }));
   fs.writeFileSync(path.join(advisor, "answers.jsonl"), "");
   const start = { event: "start", id: "p1", at: now, path: b.dir, kind: "text", question: topic };
   const done = (urgent) => ({ event: "done", ref: "p1", at: now, answer: "b", reason: "r", type: "t", urgent, brief: [{ question: "q？", plan: "p", impact: "i" }] });

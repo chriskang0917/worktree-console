@@ -141,6 +141,9 @@ function topicOf(label, question, part) {
   return topic;
 }
 
+// A question whose title line names 批改單 is 需求訪談's batch sheet.
+export const namesSheet = (title) => String(title ?? "").includes("批改單");
+
 // Every topic of a stop with two or more headings, or why it cannot be printed in two sections.
 export function parseTopics(text) {
   const lines = sourceLines(text);
@@ -151,7 +154,7 @@ export function parseTopics(text) {
   if (heads.length === 0) return numberedTopics(lines, text);
   const count = heads.length;
   if (count < 2) return { count, topics: null, settled: [], why: "不到兩題" };
-  const container = heads.find((h) => !h.sheet && /批改單/.test(h.question) && heads.some((x) => x.sheet));
+  const container = heads.find((h) => !h.sheet && namesSheet(h.question) && heads.some((x) => x.sheet));
   const settled = [];
   const topics = [];
   heads.forEach((h, k) => {

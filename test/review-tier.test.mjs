@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { callsEnv } from "./fixtures/advisor-calls.mjs";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -321,8 +322,7 @@ test("工作資料夾不在了，未審的件記成 expired、不算通過、不
   const file = review.reviewFile(wt.repo, wt.branch);
   const home = path.join(tmp, `advisor-${n}`);
   fs.mkdirSync(home);
-  fs.writeFileSync(path.join(home, "advisor.mjs"), `import fs from "node:fs"; fs.appendFileSync(${JSON.stringify(path.join(home, "calls"))}, "x");`);
-  fs.writeFileSync(path.join(home, "state.json"), JSON.stringify({ script: path.join(home, "advisor.mjs"), types: {} }));
+  Object.assign(process.env, callsEnv(path.join(home, "calls")));
   const saved = process.env.ADVISOR_HOME;
   process.env.ADVISOR_HOME = home;
   fs.rmSync(dir, { recursive: true });
@@ -331,6 +331,8 @@ test("工作資料夾不在了，未審的件記成 expired、不算通過、不
     assert.equal(sweepExpired(), 0, "只記一次");
   } finally {
     process.env.ADVISOR_HOME = saved;
+    delete process.env.NODE_OPTIONS;
+    delete process.env.ADVISOR_CALLS_LOG;
   }
   const all = fs.readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(all.filter((l) => l.event === "expired").map((l) => l.n), [1, 2]);

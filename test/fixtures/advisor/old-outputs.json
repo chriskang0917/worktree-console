@@ -1,0 +1,291 @@
+{
+ "steps": [
+  {
+   "label": "init",
+   "code": 0,
+   "out": "<dir>/advisor\n",
+   "err": ""
+  },
+  {
+   "label": "state",
+   "code": 0,
+   "out": "流程關卡：已開放代回\n範圍與目標：試用中，最近 1 題猜中 1（門檻 8 題中 7）\n技術做法選擇：試用中，最近 0 題猜中 0（門檻 8 題中 7）\n",
+   "err": ""
+  },
+  {
+   "label": "import --log-dir <dir>/wclog --transcripts <dir>/transcripts",
+   "code": 0,
+   "out": "匯入 1 筆（回答事件 1 筆，找不到題目原文 0 筆）：<dir>/advisor/history.jsonl\n",
+   "err": ""
+  },
+  {
+   "label": "backtest --all",
+   "code": 0,
+   "out": "這次回測 1 題（模型沒回應或判不出 0 題）；結果只供參考，不影響代回門檻：\n技術做法選擇：回測 1 題猜中 0（0%）\n",
+   "err": ""
+  },
+  {
+   "label": "context",
+   "code": 0,
+   "out": "目標檔：找不到\n題型狀態：\n- 流程關卡：已開放代回\n- 範圍與目標：試用中，最近 1 題猜中 1\n- 技術做法選擇：試用中，最近 0 題猜中 0\n相似的過去回答（前例只能從這裡挑，帶 --precedent <id>）：\n- s1（1.00，流程關卡）「第 1 題：要不要先跑一次單元測試？ - a. 同意：先跑 - b. 不同意：請…」子 session 建議：—；你回：a\n- s0（0.94，流程關卡）「第 0 題：要不要先跑一次單元測試？ - a. 同意：先跑 - b. 不同意：請…」子 session 建議：—；你回：a\n- s2（0.94，流程關卡）「第 2 題：要不要先跑一次單元測試？ - a. 同意：先跑 - b. 不同意：請…」子 session 建議：—；你回：a\n- s3（0.94，流程關卡）「第 3 題：要不要先跑一次單元測試？ - a. 同意：先跑 - b. 不同意：請…」子 session 建議：—；你回：a\n- s4（0.94，流程關卡）「第 4 題：要不要先跑一次單元測試？ - a. 同意：先跑 - b. 不同意：請…」子 session 建議：—；你回：a\n",
+   "err": ""
+  },
+  {
+   "label": "suggest done",
+   "code": 0,
+   "out": "{\"mode\":\"leave\",\"text\":\"[T1] 建議：開 MR，測過了（前例：沒有）\\n原則性（沒有前例），留給你決定。\"}\n",
+   "err": ""
+  },
+  {
+   "label": "suggest --tag T1 --kind auth",
+   "code": 0,
+   "out": "{\"mode\":\"skip\",\"text\":\"\"}\n",
+   "err": ""
+  },
+  {
+   "label": "hook stop",
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "label": "suggestion --tag T2 --path <dir>/work",
+   "code": 0,
+   "out": "{\"mode\":\"trial\",\"text\":\"[T2] 建議：a，改動小（前例：「第 1 題：要不要先跑一次單元測試？ - a. 同意：先跑 - b. 不同意：請…」你回「a」）\"}\n",
+   "err": ""
+  },
+  {
+   "label": "auto --tag T2 --path <dir>/work",
+   "code": 0,
+   "out": "a\n",
+   "err": ""
+  },
+  {
+   "label": "undo --tag T2",
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "label": "auto --tag T2 --path <dir>/work",
+   "code": 0,
+   "out": "a\n",
+   "err": ""
+  },
+  {
+   "label": "answer --tag T2 --path <dir>/work --answer b",
+   "code": 1,
+   "out": "",
+   "err": "[T2] N 秒前已代回「a」（第 1 題：要不要先跑一次單元測試？ - a. 同意：先跑 - b. 不同意：請…），子 session 可能已經在下一題，這次回答沒記也沒送。確定要送給它現在的題目就加 --force 重跑\n"
+  },
+  {
+   "label": "verdict",
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "label": "override --tag T2 --answer b",
+   "code": 0,
+   "out": "流程關卡：退回試用，計數 0\n",
+   "err": ""
+  },
+  {
+   "label": "hook stop",
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "label": "answer --tag T2 --path <dir>/work --answer a --force",
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "label": "hook stop",
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "label": "hook user-prompt",
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "label": "hook stop",
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "label": "auto --tag T2 --path <dir>/work",
+   "code": 1,
+   "out": "",
+   "err": "[T2] 這題是緊急題（需使用者本人判定的驗收與原型確認），不能代回\n"
+  },
+  {
+   "label": "hook user-prompt",
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "label": "hook pre-tool-use",
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "label": "hook post-tool-use",
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "label": "hook stop",
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "label": "hook user-prompt",
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "label": "judge",
+   "code": 0,
+   "out": "",
+   "err": ""
+  },
+  {
+   "label": "judge-backlog",
+   "code": 0,
+   "out": "補判 1 題：程式比對 1 題、模型判定 0 題、判不出 0 題\n",
+   "err": ""
+  },
+  {
+   "label": "trial-report --from 2026-10-01 --until 2026-10-15",
+   "code": 0,
+   "out": "# 試營運報告（2026-10-01～2026-10-15）\n\n## 結論\n\n記錄不完整，先修再延長一週：覆蓋率 0%（門檻 90%）、判定率 100%（門檻 95%）。\n\n## 怎麼調整流程\n\n- 覆蓋率 0%：等人題 1 題，有預測 0 題，缺 1 題（T1 1 題），門檻 90%。要改的設定：確認 automation.json 的 trial.predictFree 是 true、agent-skills plugin 已更新到有背景記錄的版本\n- 流程關卡：自動代回 1 題，事後被推翻 0 題（0%），建議保留。要改的設定：不用改設定\n- 安全區：有答案 0 題，判了 0 題，猜中 0 題（—），不到 100 題，樣本不足，不到 95%，第 3 階段先不開放。要改的設定：不用改設定\n- 改答機率：規劃題 0 題，沒猜中 0 題裡改答機率 ≥ 50 的有 0 題（—），攔下 0 題（—），不到「抓到九成、攔下不到八成」，規劃題維持只建議。要改的設定：不用改設定\n- 批次核可：第二級的題共 0 題，待決分頁處理 0 筆（核可 0 筆、自己回 0 筆，平均每天 0.0 筆）；你改了建議的有 0 題，建議維持。要改的設定：不用改設定\n\n## 下一步\n\n- 先修〈怎麼調整流程〉列的缺口，修好回「延長」：automation.json 的 trial.until 從 2026-10-15 改成 2026-10-22。\n\n## 要你決定的事\n\n- 沒有，照上面的建議做即可。\n\n## 附錄：碰到資料或 API 的訪談題自動代回\n\n- [T1] 「第 9 題：API 欄位要改名嗎？ - a. 同意：先跑 - b. 不同意：請說…」代回「a」（API）：沒被推翻\n\n## 附錄：被推翻的自動代回\n\n- （沒有）\n",
+   "err": ""
+  },
+  {
+   "label": "trial-report --final",
+   "code": 0,
+   "out": "<dir>/advisor/reports/trial-2026-10-15.md\n",
+   "err": ""
+  },
+  {
+   "label": "state",
+   "code": 0,
+   "out": "流程關卡：試用中，最近 3 題猜中 2（門檻 8 題中 7）\n範圍與目標：試用中，最近 1 題猜中 1（門檻 8 題中 7）\n技術做法選擇：試用中，最近 0 題猜中 0（門檻 8 題中 7）\n歷史回測（只供參考，不影響代回）：\n- 技術做法選擇：回測 1 題猜中 0（0%）\n",
+   "err": ""
+  },
+  {
+   "label": "nope",
+   "code": 1,
+   "out": "",
+   "err": "用法：advisor.mjs <backtest|context|suggest|suggestion|answer|auto|undo|override|judge|verdict|judge-tab|judge-backlog|trial-report|predict|state|import|init> …\n"
+  }
+ ],
+ "files": {
+  "answers.jsonl": [
+   "{\"id\":\"s0\",\"ts\":\"2026-10-01T10:00:00.000Z\",\"event\":\"answer\",\"source\":\"console\",\"tag\":\"T1\",\"type\":\"流程關卡\",\"trial\":true,\"hit\":true,\"question\":\"**第 0 題：要不要先跑一次單元測試？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"prediction\":\"a\",\"answer\":\"a\"}",
+   "{\"id\":\"s1\",\"ts\":\"2026-10-02T10:00:00.000Z\",\"event\":\"answer\",\"source\":\"console\",\"tag\":\"T1\",\"type\":\"流程關卡\",\"trial\":true,\"hit\":true,\"question\":\"**第 1 題：要不要先跑一次單元測試？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"prediction\":\"a\",\"answer\":\"a\"}",
+   "{\"id\":\"s2\",\"ts\":\"2026-10-03T10:00:00.000Z\",\"event\":\"answer\",\"source\":\"console\",\"tag\":\"T1\",\"type\":\"流程關卡\",\"trial\":true,\"hit\":true,\"question\":\"**第 2 題：要不要先跑一次單元測試？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"prediction\":\"a\",\"answer\":\"a\"}",
+   "{\"id\":\"s3\",\"ts\":\"2026-10-04T10:00:00.000Z\",\"event\":\"answer\",\"source\":\"console\",\"tag\":\"T1\",\"type\":\"流程關卡\",\"trial\":true,\"hit\":false,\"question\":\"**第 3 題：要不要先跑一次單元測試？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"prediction\":\"a\",\"answer\":\"a\"}",
+   "{\"id\":\"s4\",\"ts\":\"2026-10-05T10:00:00.000Z\",\"event\":\"answer\",\"source\":\"console\",\"tag\":\"T1\",\"type\":\"流程關卡\",\"trial\":true,\"hit\":true,\"question\":\"**第 4 題：要不要先跑一次單元測試？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"prediction\":\"a\",\"answer\":\"a\"}",
+   "{\"id\":\"s5\",\"ts\":\"2026-10-06T10:00:00.000Z\",\"event\":\"answer\",\"source\":\"console\",\"tag\":\"T1\",\"type\":\"流程關卡\",\"trial\":true,\"hit\":true,\"question\":\"**第 5 題：要不要先跑一次單元測試？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"prediction\":\"a\",\"answer\":\"a\"}",
+   "{\"id\":\"s6\",\"ts\":\"2026-10-07T10:00:00.000Z\",\"event\":\"answer\",\"source\":\"console\",\"tag\":\"T1\",\"type\":\"流程關卡\",\"trial\":true,\"hit\":true,\"question\":\"**第 6 題：要不要先跑一次單元測試？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"prediction\":\"a\",\"answer\":\"a\"}",
+   "{\"id\":\"s7\",\"ts\":\"2026-10-08T10:00:00.000Z\",\"event\":\"answer\",\"source\":\"console\",\"tag\":\"T1\",\"type\":\"流程關卡\",\"trial\":true,\"hit\":true,\"question\":\"**第 7 題：要不要先跑一次單元測試？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"prediction\":\"a\",\"answer\":\"a\"}",
+   "{\"id\":\"o1\",\"ts\":\"2026-10-09T10:00:00.000Z\",\"event\":\"answer\",\"source\":\"tab\",\"kind\":\"text\",\"type\":\"範圍與目標\",\"predictionStatus\":\"ready\",\"predictionId\":\"po1\",\"principle\":\"範圍與目標\",\"precedent\":\"h1\",\"trial\":false,\"hit\":null,\"question\":\"**第 2 題：這樣可以定稿了嗎？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"prediction\":\"a\",\"answer\":\"a\"}",
+   "{\"id\":\"u1\",\"ts\":\"2026-10-09T12:00:00.000Z\",\"event\":\"answer\",\"source\":\"tab\",\"type\":\"技術做法選擇\",\"predictionStatus\":\"ready\",\"predictionId\":\"pu1\",\"trial\":false,\"hit\":null,\"question\":\"**第 4 題：要不要先跑一次單元測試？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"prediction\":\"a\",\"answer\":\"b\"}",
+   "{\"id\":\"g1\",\"ts\":\"2026-10-10T10:00:00.000Z\",\"event\":\"answer\",\"source\":\"auto\",\"tag\":\"T1\",\"path\":\"/w/t1\",\"sessionId\":\"s-t1\",\"type\":\"流程關卡\",\"predictionStatus\":\"ready\",\"predictionId\":\"pg1\",\"trial\":false,\"hit\":null,\"question\":\"**第 9 題：API 欄位要改名嗎？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"prediction\":\"a\",\"answer\":\"a\"}",
+   "{\"id\":\"<id1>\",\"ts\":\"<時間>\",\"event\":\"answer\",\"tag\":\"T2\",\"repo\":\"demo\",\"path\":\"<dir>/work\",\"sessionId\":\"s-2\",\"kind\":\"text\",\"type\":\"流程關卡\",\"principle\":null,\"question\":\"**第 1 題：要不要先跑一次單元測試？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"childSuggestion\":\"a，改動小跑得快\",\"prediction\":\"a\",\"precedent\":\"s1\",\"predictionId\":\"<id2>\",\"predictionStatus\":\"ready\",\"predictedAt\":\"<時間>\",\"reason\":\"改動小\",\"source\":\"auto\",\"answer\":\"a\",\"trial\":false,\"hit\":null}",
+   "{\"id\":\"<id3>\",\"ts\":\"<時間>\",\"event\":\"judge\",\"ref\":\"<id1>\",\"hit\":true,\"by\":\"review\"}",
+   "{\"id\":\"<id4>\",\"ts\":\"<時間>\",\"event\":\"answer\",\"tag\":\"T2\",\"repo\":\"demo\",\"path\":\"<dir>/work\",\"sessionId\":\"s-2\",\"kind\":\"text\",\"type\":\"流程關卡\",\"principle\":null,\"question\":\"**第 1 題：要不要先跑一次單元測試？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"childSuggestion\":\"a，改動小跑得快\",\"prediction\":\"a\",\"precedent\":\"s1\",\"source\":\"override\",\"ref\":\"<id1>\",\"answer\":\"b\",\"trial\":false,\"hit\":false}",
+   "{\"id\":\"<id5>\",\"ts\":\"<時間>\",\"event\":\"answer\",\"tag\":\"T2\",\"repo\":\"demo\",\"path\":\"<dir>/work\",\"sessionId\":\"s-2\",\"kind\":\"text\",\"type\":\"流程關卡\",\"principle\":null,\"question\":\"**第 2 題：要不要順便補一個測試？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"childSuggestion\":\"a，改動小跑得快\",\"prediction\":\"a\",\"precedent\":\"s2\",\"predictionId\":\"<id6>\",\"predictionStatus\":\"ready\",\"predictedAt\":\"<時間>\",\"reason\":\"改動小\",\"source\":\"console\",\"answer\":\"a\",\"trial\":true,\"hit\":true}",
+   "{\"id\":\"<id7>\",\"ts\":\"<時間>\",\"event\":\"answer\",\"tag\":\"T2\",\"repo\":\"demo\",\"path\":\"<dir>/work\",\"sessionId\":\"s-2\",\"kind\":\"text\",\"type\":\"流程關卡\",\"principle\":null,\"question\":\"**第 3 題：要不要把說明一起改？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"childSuggestion\":\"a，改動小跑得快\",\"prediction\":\"a\",\"precedent\":\"s3\",\"predictionId\":\"<id8>\",\"predictionStatus\":\"ready\",\"predictedAt\":\"<時間>\",\"reason\":\"改動小\",\"source\":\"tab\",\"answer\":\"a\",\"trial\":true,\"hit\":null}",
+   "{\"id\":\"<id9>\",\"ts\":\"<時間>\",\"event\":\"judge\",\"ref\":\"<id7>\",\"hit\":true}",
+   "{\"id\":\"<id10>\",\"ts\":\"<時間>\",\"event\":\"answer\",\"tag\":\"T2\",\"repo\":\"demo\",\"path\":\"<dir>/work\",\"sessionId\":\"s-2\",\"kind\":\"text\",\"type\":\"流程關卡\",\"principle\":\"未定題\",\"question\":\"**第 4 題：這樣排版可以嗎？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"childSuggestion\":\"a，改動小跑得快\",\"prediction\":\"a\",\"precedent\":\"o1\",\"predictionId\":\"<id11>\",\"predictionStatus\":\"ready\",\"predictedAt\":\"<時間>\",\"reason\":\"改動小\",\"source\":\"tab\",\"answer\":\"a，照這樣\",\"trial\":false,\"hit\":null}",
+   "{\"id\":\"<id12>\",\"ts\":\"<時間>\",\"event\":\"judge\",\"ref\":\"<id10>\",\"hit\":true}",
+   "{\"id\":\"<id13>\",\"ts\":\"<時間>\",\"event\":\"answer\",\"tag\":\"T2\",\"repo\":\"demo\",\"path\":\"<dir>/work\",\"sessionId\":\"s-2\",\"kind\":\"menu\",\"type\":\"流程關卡\",\"principle\":null,\"question\":\"用哪個？\\na. 甲：快\\nb. 乙\",\"childSuggestion\":null,\"prediction\":\"a\",\"precedent\":\"h1\",\"predictionId\":\"<id14>\",\"predictionStatus\":\"ready\",\"predictedAt\":\"<時間>\",\"reason\":\"改動小\",\"source\":\"tab\",\"answer\":\"甲\",\"trial\":true,\"hit\":null}",
+   "{\"id\":\"<id15>\",\"ts\":\"<時間>\",\"event\":\"judge\",\"ref\":\"<id13>\",\"hit\":false}",
+   "{\"id\":\"<id16>\",\"ts\":\"<時間>\",\"event\":\"answer\",\"tag\":\"T2\",\"repo\":\"demo\",\"path\":\"<dir>/work\",\"sessionId\":\"s-2\",\"kind\":\"free\",\"type\":\"流程關卡\",\"principle\":null,\"question\":\"做完了，要不要順便更新 README？\",\"childSuggestion\":null,\"prediction\":\"a\",\"precedent\":\"<id5>\",\"predictionId\":\"<id17>\",\"predictionStatus\":\"ready\",\"predictedAt\":\"<時間>\",\"reason\":\"改動小\",\"source\":\"tab\",\"answer\":\"a\",\"trial\":false,\"hit\":null}",
+   "{\"id\":\"<id18>\",\"ts\":\"<時間>\",\"event\":\"judge\",\"ref\":\"<id16>\",\"hit\":true}",
+   "{\"id\":\"<id19>\",\"ts\":\"<時間>\",\"event\":\"judge\",\"ref\":\"o1\",\"hit\":true}",
+   "{\"id\":\"<id20>\",\"ts\":\"<時間>\",\"event\":\"judge\",\"ref\":\"u1\",\"hit\":false}",
+   ""
+  ],
+  "predictions.jsonl": [
+   "{\"event\":\"start\",\"id\":\"pg1\",\"at\":\"2026-10-10T09:00:00.000Z\",\"path\":\"/w/t1\",\"sessionId\":\"s-t1\",\"tag\":\"T1\",\"kind\":\"text\",\"question\":\"**第 9 題：API 欄位要改名嗎？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\"}",
+   "{\"event\":\"done\",\"ref\":\"pg1\",\"at\":\"2026-10-10T09:00:00.000Z\",\"answer\":\"a\",\"reason\":\"測過了\",\"type\":\"流程關卡\",\"principle\":null,\"precedent\":\"h1\",\"stage\":\"實作中\",\"format\":\"訪談題\",\"keywords\":[\"API\"],\"change\":10,\"verb\":null,\"tier\":null}",
+   "{\"event\":\"start\",\"id\":\"<id2>\",\"at\":\"<時間>\",\"path\":\"<dir>/work\",\"handle\":null,\"sessionId\":\"s-2\",\"tag\":\"T2\",\"repo\":\"demo\",\"kind\":\"text\",\"question\":\"**第 1 題：要不要先跑一次單元測試？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"childSuggestion\":\"a，改動小跑得快\"}",
+   "{\"event\":\"done\",\"ref\":\"<id2>\",\"at\":\"<時間>\",\"answer\":\"a\",\"reason\":\"改動小\",\"type\":\"流程關卡\",\"principle\":null,\"precedent\":\"s1\",\"stage\":\"實作中\",\"stageSource\":\"dirty\",\"format\":\"訪談題\",\"keywords\":[],\"change\":20,\"verb\":\"rebase\",\"tier\":\"auto\",\"flowDir\":null,\"urgent\":null,\"brief\":[{\"question\":\"先跑測試？\",\"plan\":\"先跑\",\"impact\":\"測試\"}],\"precedentText\":\"10/02 你回「a」\"}",
+   "{\"event\":\"start\",\"id\":\"<id6>\",\"at\":\"<時間>\",\"path\":\"<dir>/work\",\"handle\":null,\"sessionId\":\"s-2\",\"tag\":\"T2\",\"repo\":\"demo\",\"kind\":\"text\",\"question\":\"**第 2 題：要不要順便補一個測試？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"childSuggestion\":\"a，改動小跑得快\"}",
+   "{\"event\":\"done\",\"ref\":\"<id6>\",\"at\":\"<時間>\",\"answer\":\"a\",\"reason\":\"改動小\",\"type\":\"流程關卡\",\"principle\":null,\"precedent\":\"s2\",\"stage\":\"實作中\",\"stageSource\":\"dirty\",\"format\":\"訪談題\",\"keywords\":[],\"change\":20,\"verb\":\"rebase\",\"tier\":\"auto\",\"flowDir\":null,\"urgent\":null,\"brief\":[{\"question\":\"先跑測試？\",\"plan\":\"先跑\",\"impact\":\"測試\"}],\"precedentText\":\"10/03 你回「a」\"}",
+   "{\"event\":\"start\",\"id\":\"<id8>\",\"at\":\"<時間>\",\"path\":\"<dir>/work\",\"handle\":null,\"sessionId\":\"s-2\",\"tag\":\"T2\",\"repo\":\"demo\",\"kind\":\"text\",\"question\":\"**第 3 題：要不要把說明一起改？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"childSuggestion\":\"a，改動小跑得快\"}",
+   "{\"event\":\"done\",\"ref\":\"<id8>\",\"at\":\"<時間>\",\"answer\":\"a\",\"reason\":\"改動小\",\"type\":\"流程關卡\",\"principle\":null,\"precedent\":\"s3\",\"stage\":\"實作中\",\"stageSource\":\"dirty\",\"format\":\"訪談題\",\"keywords\":[],\"change\":20,\"verb\":\"rebase\",\"tier\":\"auto\",\"flowDir\":null,\"urgent\":null,\"brief\":[{\"question\":\"先跑測試？\",\"plan\":\"先跑\",\"impact\":\"測試\"}],\"precedentText\":\"10/04 你回「a」\"}",
+   "{\"event\":\"start\",\"id\":\"<id11>\",\"at\":\"<時間>\",\"path\":\"<dir>/work\",\"handle\":null,\"sessionId\":\"s-2\",\"tag\":\"T2\",\"repo\":\"demo\",\"kind\":\"text\",\"question\":\"**第 4 題：這樣排版可以嗎？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"childSuggestion\":\"a，改動小跑得快\",\"undecided\":true}",
+   "{\"event\":\"done\",\"ref\":\"<id11>\",\"at\":\"<時間>\",\"answer\":\"a\",\"reason\":\"改動小\",\"type\":\"流程關卡\",\"principle\":\"未定題\",\"precedent\":\"o1\",\"stage\":\"實作中\",\"stageSource\":\"dirty\",\"format\":\"訪談題\",\"keywords\":[],\"change\":20,\"verb\":\"rebase\",\"tier\":null,\"flowDir\":null,\"urgent\":\"需使用者本人判定的驗收與原型確認\",\"brief\":[{\"question\":\"先跑測試？\",\"plan\":\"先跑\",\"impact\":\"測試\"}],\"precedentText\":\"10/09 你回「a」\"}",
+   "{\"event\":\"start\",\"id\":\"<id14>\",\"at\":\"<時間>\",\"path\":\"<dir>/work\",\"handle\":null,\"sessionId\":\"s-2\",\"tag\":\"T2\",\"repo\":\"demo\",\"kind\":\"menu\",\"question\":\"用哪個？\\na. 甲：快\\nb. 乙\",\"childSuggestion\":null}",
+   "{\"event\":\"done\",\"ref\":\"<id14>\",\"at\":\"<時間>\",\"answer\":\"a\",\"reason\":\"改動小\",\"type\":\"流程關卡\",\"principle\":null,\"precedent\":\"h1\",\"stage\":\"實作中\",\"stageSource\":\"dirty\",\"format\":\"選單\",\"keywords\":[],\"change\":20,\"verb\":\"rebase\",\"tier\":\"auto\",\"flowDir\":null,\"urgent\":null,\"brief\":[{\"question\":\"先跑測試？\",\"plan\":\"先跑\",\"impact\":\"測試\"}],\"precedentText\":\"10/10 你回「b」\"}",
+   ""
+  ],
+  "free-predictions.jsonl": [
+   "{\"event\":\"start\",\"id\":\"<id17>\",\"at\":\"<時間>\",\"path\":\"<dir>/work\",\"handle\":null,\"sessionId\":\"s-2\",\"tag\":\"T2\",\"repo\":\"demo\",\"kind\":\"free\",\"question\":\"做完了，要不要順便更新 README？\",\"childSuggestion\":null}",
+   "{\"event\":\"done\",\"ref\":\"<id17>\",\"at\":\"<時間>\",\"answer\":\"a\",\"reason\":\"改動小\",\"type\":\"流程關卡\",\"principle\":null,\"precedent\":\"<id5>\",\"stage\":\"實作中\",\"stageSource\":\"dirty\",\"format\":\"自由提問\",\"keywords\":[],\"change\":20,\"verb\":\"rebase\",\"tier\":\"auto\",\"flowDir\":null,\"urgent\":null,\"brief\":[{\"question\":\"先跑測試？\",\"plan\":\"先跑\",\"impact\":\"測試\"}],\"precedentText\":\"<日> 你回「a」\"}",
+   ""
+  ],
+  "history.jsonl": [
+   "{\"id\":\"h1\",\"ts\":\"2026-10-10T11:00:00.000Z\",\"event\":\"answer\",\"source\":\"import\",\"tag\":\"T7\",\"repo\":null,\"sessionId\":\"s-imp\",\"kind\":\"text\",\"question\":\"**第 5 題：用哪種寫法？**\\n\\n- **a.** 同意：先跑\\n- **b.** 不同意：請說要改哪裡\\n\\n建議：a，改動小跑得快\",\"childSuggestion\":\"a，改動小跑得快\",\"answer\":\"b\",\"type\":\"技術做法選擇\"}",
+   ""
+  ],
+  "backtest.jsonl": [
+   "{\"ref\":\"h1\",\"ts\":\"2026-10-10T11:00:00.000Z\",\"type\":\"技術做法選擇\",\"kind\":\"text\",\"prediction\":\"a\",\"answer\":\"b\",\"hit\":false}",
+   ""
+  ],
+  "reports/trial-2026-10-15.md": [
+   "# 試營運報告（2026-10-01～2026-10-15）",
+   "",
+   "## 結論",
+   "",
+   "記錄不完整，先修再延長一週：覆蓋率 0%（門檻 90%）、判定率 100%（門檻 95%）。",
+   "",
+   "## 怎麼調整流程",
+   "",
+   "- 覆蓋率 0%：等人題 1 題，有預測 0 題，缺 1 題（T1 1 題），門檻 90%。要改的設定：確認 automation.json 的 trial.predictFree 是 true、agent-skills plugin 已更新到有背景記錄的版本",
+   "- 流程關卡：自動代回 1 題，事後被推翻 0 題（0%），建議保留。要改的設定：不用改設定",
+   "- 安全區：有答案 0 題，判了 0 題，猜中 0 題（—），不到 100 題，樣本不足，不到 95%，第 3 階段先不開放。要改的設定：不用改設定",
+   "- 改答機率：規劃題 0 題，沒猜中 0 題裡改答機率 ≥ 50 的有 0 題（—），攔下 0 題（—），不到「抓到九成、攔下不到八成」，規劃題維持只建議。要改的設定：不用改設定",
+   "- 批次核可：第二級的題共 0 題，待決分頁處理 0 筆（核可 0 筆、自己回 0 筆，平均每天 0.0 筆）；你改了建議的有 0 題，建議維持。要改的設定：不用改設定",
+   "",
+   "## 下一步",
+   "",
+   "- 先修〈怎麼調整流程〉列的缺口，修好回「延長」：automation.json 的 trial.until 從 2026-10-15 改成 2026-10-22。",
+   "",
+   "## 要你決定的事",
+   "",
+   "- 沒有，照上面的建議做即可。",
+   "",
+   "## 附錄：碰到資料或 API 的訪談題自動代回",
+   "",
+   "- [T1] 「第 9 題：API 欄位要改名嗎？ - a. 同意：先跑 - b. 不同意：請說…」代回「a」（API）：沒被推翻",
+   "",
+   "## 附錄：被推翻的自動代回",
+   "",
+   "- （沒有）",
+   ""
+  ],
+  ".gitignore": [
+   "marks.json",
+   "state.json",
+   ""
+  ]
+ }
+}

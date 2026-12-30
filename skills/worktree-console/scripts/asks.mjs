@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { advisorHome } from "./advice.mjs";
+import { PREDICTIONS, advisorHome, answerLines, readRecords } from "./advice.mjs";
 import { readEvents } from "./log.mjs";
 import { KEEPALIVE_TEXT } from "../../../hooks/keepalive-text.mjs";
 
@@ -9,26 +9,10 @@ const ASKED_SOURCES = new Set(["console", "tab"]);
 const ASKED_KINDS = new Set(["text", "menu"]);
 export const NO_RECORDS = "期間內沒有回答紀錄";
 
-function readJsonl(home, file) {
-  try {
-    return fs.readFileSync(path.join(home, file), "utf8").split("\n").flatMap((l) => {
-      try {
-        return l.trim() ? [JSON.parse(l)] : [];
-      } catch {
-        return [];
-      }
-    });
-  } catch {
-    return [];
-  }
-}
-
-const readAnswers = (home) => readJsonl(home, "answers.jsonl");
-
 // The Stop hook writes a prediction's start the moment the child stops, so it marks when the question was put to you.
 function askedAt(home) {
   const starts = new Map();
-  for (const p of readJsonl(home, "predictions.jsonl")) if (p.event === "start" && p.id) starts.set(p.id, Date.parse(p.at ?? "") || null);
+  for (const p of readRecords(PREDICTIONS, home)) if (p.event === "start" && p.id) starts.set(p.id, Date.parse(p.at ?? "") || null);
   return (record) => starts.get(record.predictionId) ?? null;
 }
 
@@ -157,7 +141,7 @@ export function missedLine({ shown, replied }) {
 export function asksReport({ home = advisorHome(), since = null, days = null, now = Date.now(), events = null } = {}) {
   const period = asksPeriod({ since, days, now });
   const missed = missedLine(missedStops(events ?? readEvents(period.start), period));
-  const records = readAnswers(home).filter((r) => r.path);
+  const records = answerLines(home).filter((r) => r.path);
   const rootOf = rootResolver(records.map((r) => r.path));
   const at = (r) => Date.parse(r.ts ?? "") || 0;
   const lastTag = new Map();

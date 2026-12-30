@@ -1,30 +1,13 @@
 #!/usr/bin/env node
 // How much the user is pulled in: share of answers they gave themselves, answers per day, and stretches of more than 25 minutes nobody interrupted.
-// Reads the console's event logs and the advisor's answers.jsonl, never writes either.
-import fs from "node:fs";
-import os from "node:os";
+// Only reads the console's event logs and the advisor's answers.
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
+import { advisorHome, answerLines, consoleLogDir, linesAt } from "./advice.mjs";
 
 export const QUIET_MS = 25 * 60_000;
 const AUTO_MATCH_MS = 120_000;
-const logDir = () => process.env.WORKTREE_CONSOLE_LOG_DIR || path.join(os.homedir(), ".worktree-console");
-const advisorHome = () => process.env.ADVISOR_HOME || path.join(os.homedir(), ".advisor");
-
-function lines(file) {
-  try {
-    return fs.readFileSync(file, "utf8").split("\n").flatMap((l) => {
-      try {
-        return l.trim() ? [JSON.parse(l)] : [];
-      } catch {
-        return [];
-      }
-    });
-  } catch {
-    return [];
-  }
-}
 
 const pad = (n) => String(n).padStart(2, "0");
 export const dayOf = (t) => {
@@ -64,10 +47,10 @@ export function quietStretches(interruptions, start, end) {
   return n;
 }
 
-export function involvement({ from, until, home = logDir(), advisor = advisorHome() }) {
+export function involvement({ from, until, home = consoleLogDir(), advisor = advisorHome() }) {
   const files = days(from, until).map((d) => path.join(home, `${d}.jsonl`));
-  const events = files.flatMap(lines);
-  const all = answersIn({ from, until, events, advisor: lines(path.join(advisor, "answers.jsonl")) });
+  const events = files.flatMap(linesAt);
+  const all = answersIn({ from, until, events, advisor: answerLines(advisor) });
   const you = all.filter((a) => a.by === "you");
   const rows = days(from, until).map((day) => {
     const mine = you.filter((a) => dayOf(a.at) === day).map((a) => a.at);

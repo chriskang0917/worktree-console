@@ -364,6 +364,8 @@ function bridgeWorld() {
 test("橋接每輪結束：用 Claude Stop 格式依序呼叫 summary、advisor stop、auto-handoff Stop；擋下時把理由當下一則訊息送回 omp", async () => {
   const { dir, ctx } = bridgeWorld();
   process.env.WORKTREE_CONSOLE_HOME = path.join(dir, "home");
+  const claudeDir = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = path.join(dir, "claude");
   const list = bridge.hooks(root, path.join(dir, "skills"));
   fs.mkdirSync(path.join(dir, "skills", "hooks"), { recursive: true });
   fs.writeFileSync(path.join(dir, "skills", "hooks", "advisor-record.mjs"), "");
@@ -373,7 +375,9 @@ test("橋接每輪結束：用 Claude Stop 格式依序呼叫 summary、advisor 
     ["skills/hooks/advisor-record.mjs", "stop"],
     ["hooks/auto-handoff.mjs", "stop"],
   ]);
-  assert.equal(list.stop.length, 2, "沒裝 agent-skills 時略過 advisor");
+  assert.deepEqual(list.stop.map((a) => path.relative(root, a[1])), ["skills/worktree-console/scripts/summary.mjs", "hooks/advisor-record.mjs", "hooks/auto-handoff.mjs"], "agent-skills 沒帶舊 hook 時叫本外掛的");
+  if (claudeDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+  else process.env.CLAUDE_CONFIG_DIR = claudeDir;
   const seen = [];
   const pi = fakePi();
   const s = bridge.createBridge(pi, { hookList: all, run: async (argv, input) => (seen.push({ hook: path.basename(argv[1]), input }), argv[1].endsWith("auto-handoff.mjs") ? { decision: "block", reason: "寫交棒說明" } : null) });

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { consoleHome, pendingItems } from "./lib.mjs";
-import { advisorHome, advisorState, latestFor, loadAdvice } from "./advice.mjs";
+import { advisorReady, latestFor, loadAdvice, runAdvisor } from "./advice.mjs";
 import { addItem, append, gated, itemProblems, mustLeft, stateOf, unreviewed, worktreeOf } from "./review.mjs";
 import { startPrep } from "./review-open.mjs";
 import { classify } from "./urgency.mjs";
@@ -53,8 +53,8 @@ function blockedStop(wt, sessionId, since) {
 // Every pending question with what to do with it; `delegated` holds the ones already answered (or failed) by key.
 // Without the advisor nothing is answered for the user: every question goes on the band as before (implement's 送審 aside).
 export function verdicts(rows, { now = Date.now(), delegated = readDelegated() } = {}) {
-  const advisor = advisorState(advisorHome());
-  const byPath = advisor ? loadAdvice(advisorHome(), now) : null;
+  const advisor = advisorReady();
+  const byPath = advisor ? loadAdvice(undefined, now) : null;
   return pendingItems(rows).map((item) => {
     const key = stopKey(item);
     const done = delegated[key];
@@ -115,14 +115,14 @@ export function delegateStep(rows, { now = Date.now(), home = consoleHome(), sen
     // Recorded before it is sent: a send that fails leaves an 未送出 line, never an answer nobody wrote down.
     const added = items.map((x) => addItem(wt, { ...x, by: "advisor", stop: `${item.tag} ${item.session.since ?? ""}`.trim(), session: sessionId, predictionId: d.predictionId ?? null, raw: askedText(item) }));
     for (const a of added) if (a.ok) startPrep(wt, a.n);
-    const advisor = advisorState(advisorHome());
-    const recorded = advisor && d.predictionId ? runNode(advisor.script, ["auto", "--tag", item.tag, "--path", item.row.path]).status === 0 : false;
+    // An answer the advisor could not write down is not sent either: the question goes to the user.
+    const recorded = !d.predictionId || runAdvisor(["auto", "--tag", item.tag, "--path", item.row.path, "--prediction", d.predictionId]).status === 0;
     delegated[key] = { at: now, answer: d.answer, n: added.filter((a) => a.ok).map((a) => a.n) };
     writeDelegated(delegated, home, now);
-    const ok = send(item.tag, d.answer);
+    const ok = recorded && send(item.tag, d.answer);
     if (!ok) {
       for (const a of added) if (a.ok) append(wt, { event: "unsent", n: a.n, reason: "未送出" });
-      if (recorded) runNode(advisor.script, ["undo", "--tag", item.tag]);
+      if (d.predictionId) runAdvisor(["undo", "--tag", item.tag, "--prediction", d.predictionId]);
       delegated[key] = { at: now, failed: true };
     }
     out.push(`[${item.tag}] ${ok ? `已代回：${d.answer}` : "代回沒送出"}`);

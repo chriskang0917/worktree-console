@@ -3,9 +3,8 @@ import path from "node:path";
 import { readEntries } from "../../../hooks/auto-handoff.mjs";
 import { KEEPALIVE_REPLY } from "../../../hooks/keepalive-text.mjs";
 import { consoleHome, textOf } from "../../../hooks/layout-check.mjs";
-import { advisorHome } from "./advice.mjs";
+import { advisorHome, answerLines } from "./advice.mjs";
 import { takeoverPrompt, watcherPrompt } from "./lib.mjs";
-import { readAnswers } from "./qa.mjs";
 
 const SHOWN = 10;
 const QUESTION_CHARS = 400;
@@ -70,7 +69,7 @@ const stamp = (ts) => {
 export function askedLines(words, { home = advisorHome() } = {}) {
   const needles = words.flatMap((w) => w.toLowerCase().split(/\s+/)).filter(Boolean);
   if (!needles.length) throw new Error("用法：console.mjs asked-before <關鍵字>…");
-  const children = readAnswers(home).filter((r) => r.event === "answer" && r.source !== "auto").map((r) => ({ ...r, tag: r.tag ?? "—", who: "回給子 session 的話" }));
+  const children = answerLines(home).filter((r) => r.event === "answer" && r.source !== "auto").map((r) => ({ ...r, tag: r.tag ?? "—", who: "回給子 session 的話" }));
   const hits = [...readRecords(), ...children]
     .map((r) => {
       const all = [r.tag, r.question, r.answer].join("\n").toLowerCase();

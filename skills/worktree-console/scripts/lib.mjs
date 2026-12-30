@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { clip, isConsoleSession, readEvents, transcriptFor, writeManaged } from "./log.mjs";
 import { CACHE_HANDOFF_TEXT, KEEPALIVE_TEXT, TAKEOVER_HEAD } from "../../../hooks/auto-handoff.mjs";
+import { namesSheet } from "../../../hooks/digest.mjs";
 import { maybeTerminals, terminals } from "./terminals.mjs";
 
 export { orcaBin, runOrca } from "./terminals.mjs";
@@ -1520,7 +1521,7 @@ const SHEET_SETTLED = /^\s*(?:\*\*)?\s*已決定\s*(?:\*\*)?\s*$/;
 export function batchSheet(text) {
   const prose = proseLines(text);
   const at = prose.findLastIndex((l) => TOPIC.test(l));
-  if (at < 0 || !prose[at].includes("批改單")) return null;
+  if (at < 0 || !namesSheet(prose[at])) return null;
   const rest = prose.slice(at + 1);
   const open = rest.filter((l) => SHEET_OPEN.test(l));
   const split = open.length > 0 || rest.some((l) => SHEET_SETTLED.test(l));

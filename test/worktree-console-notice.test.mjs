@@ -55,9 +55,6 @@ function world({ text = TOPIC, since = NOW - 10_000, stage = "規劃中", state 
 
 function advisor({ target, question = TOPIC, urgent = null, at = NOW - 5_000, done = true } = {}) {
   const home = fs.mkdtempSync(path.join(tmp, "advisor-"));
-  const script = path.join(home, "advisor.mjs");
-  fs.writeFileSync(script, "");
-  fs.writeFileSync(path.join(home, "state.json"), JSON.stringify({ script, types: {} }));
   const lines = [{ event: "start", id: "p1", at: new Date(at).toISOString(), path: target, kind: "text", question }];
   if (done) lines.push({ event: "done", ref: "p1", at: new Date(at).toISOString(), answer: "b", reason: "r", type: "t", urgent, brief: [{ question: "先做哪個？", plan: "先改畫面", impact: "訂單頁" }] });
   fs.writeFileSync(path.join(home, "predictions.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
