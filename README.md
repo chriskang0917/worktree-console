@@ -70,7 +70,8 @@ worktree-console 是一個 Claude Code plugin。在 [Orca](https://github.com/st
 | `<代號> 開工`（需求訪談中） | 記下這句；訪談定稿後中控台直接交棒，不再問要不要動工。說 `<代號> 先不開工` 取消 |
 | `清理 branch` 或 `prune` | 列出本機 branch 與 worktree，標 CANDIDATE 或 KEEP（已合併或 squash 合併，附原因）；你確認後才刪 |
 | `/worktree-console:handoff` | 把目前的 session 交棒給新的 session |
-| `開審核頁` | 在瀏覽器打開每日審核頁，一次看所有 session 待審的件 |
+| `開審核頁` | 在瀏覽器打開每日審核頁，一次看所有開著的 session 待審的件。網址固定是 `http://127.0.0.1:4517/`，第一次由中控台打開認證後，可以加書籤直接開 |
+| `審核頁開機自動啟動` | 登入 macOS 時自動啟動審核頁（`console.mjs review autostart on`，`off` 關掉） |
 | 面板上有「需審核 N 件」的卡按 Enter | 打開這張票的審核單：Enter 通過、`e` 改、`x` 問、`a` 通過「照你過去的回答」那區（見 `references/focus-ui.md`〈審核單〉） |
 | `node skills/worktree-console/scripts/involvement.mjs --from <日期> --until <日期>` | 印出你涉入的佔比、每天回答幾次、每天有幾段超過 25 分鐘沒被打斷 |
 

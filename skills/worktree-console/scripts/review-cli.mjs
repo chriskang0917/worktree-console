@@ -30,12 +30,14 @@ import {
   waitingItems,
   worktreeOf,
 } from "./review.mjs";
-import { cellKey, sessionNow, waitingTally } from "./review-cells.mjs";
+import { cellKey, waitingTally } from "./review-cells.mjs";
 import { reviewStats, statsLines } from "./review-daily.mjs";
 import { queueReview } from "./review-deliver.mjs";
-import { showPage, startPrep } from "./review-open.mjs";
+import { ownerFinder } from "./review-live.mjs";
+import { NOT_OPENED, runningPage, showPage, startPrep } from "./review-open.mjs";
+import { autostart } from "./review-autostart.mjs";
 
-const USAGE = "用法：console.mjs review <add|correct|sheet|data|page|pass|pass-all|edit|undo|ask|example|done|stats|status> [--path <worktree>] …";
+const USAGE = "用法：console.mjs review <add|correct|sheet|data|page|autostart|pass|pass-all|edit|undo|ask|example|done|stats|status> [--path <worktree>] …";
 
 function die(line) {
   console.error(line);
@@ -227,8 +229,9 @@ function tellAdvisor(items) {
 export function finishRound(wt, { by = "panel", cell = null, events = readEvents() } = {}) {
   const st = stateOf(wt);
   const groups = new Map();
+  const owner = ownerFinder(events);
   for (const x of st.open) {
-    const session = sessionNow(x.session, events);
+    const { session } = owner(wt, st, x);
     const key = cellKey(wt.path, session);
     if (!cell || cell === key) groups.set(key, { session, items: [...(groups.get(key)?.items ?? []), x] });
   }
@@ -258,7 +261,7 @@ export function passShown(wt, ns) {
   tellAdvisor(stateOf(wt).items.filter((x) => shown.some((s) => s.n === x.n)));
 }
 
-const CHANGES_STATE = new Set(["pass", "pass-all", "edit", "undo", "ask", "example", "done", "page"]);
+const CHANGES_STATE = new Set(["pass", "pass-all", "edit", "undo", "ask", "example", "done", "page", "autostart"]);
 const ADDED = { must: "要先審才能動工", daily: "每天審核", list: "只列清單" };
 const FACT_FLAGS = ["type", "undo", "stake", "why", "then", "else"];
 
@@ -322,10 +325,16 @@ export async function reviewCommand(values, positionals, { deliver }) {
     return console.log([...sheetLines({ tag, wt, pr: prOf(wt), open: st.open, width: Number(values.width) || 70 }), ...(listed.length ? ["", ...listed] : [])].join("\n"));
   }
   if (sub === "page") {
-    const url = showPage({ force: true, wait: true });
-    if (!url) die("審核頁打不開，請再說一次「開審核頁」");
+    const already = runningPage()?.open;
+    const url = showPage({ wait: true });
+    if (!url) die(NOT_OPENED);
     const { count } = waitingTally();
-    return console.log(`已打開每日審核頁：${url}（待審 ${count} 件）`);
+    return console.log(`${already ? "每日審核頁已經開著" : "已打開每日審核頁"}：${url}（待審 ${count} 件）`);
+  }
+  if (sub === "autostart") {
+    const r = autostart(positionals[1] ?? "status");
+    if (!r.ok) die(r.line);
+    return console.log(r.line);
   }
   if (sub === "stats") {
     const days = Number(values.days ?? 14);

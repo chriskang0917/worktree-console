@@ -6,7 +6,7 @@ import { consoleHome, firstInstruction, homeRunFolder, readNames, readTasks, str
 import { readEvents, readManaged, transcriptOf } from "./log.mjs";
 import { goalNames, specFiles } from "./review-tier.mjs";
 import { basisText, begun, everyWorktree, gated, tagOf, waitingItems, worktreeOf } from "./review.mjs";
-import { followHandoffs } from "./review-deliver.mjs";
+import { ownerFinder } from "./review-live.mjs";
 
 const PREP_WAIT_MS = 6 * 60_000;
 const GOAL_MAX = 120;
@@ -45,8 +45,6 @@ export function goalSentence(wt) {
   return null;
 }
 
-// The session an item belongs to now, along its handoffs however old.
-export const sessionNow = (id, events) => (id ? followHandoffs(id, events, 0) : null);
 export const cellKey = (p, session) => crypto.createHash("sha1").update(`${p}|${session ?? ""}`).digest("hex").slice(0, 12);
 
 function headAndRest(text) {
@@ -141,9 +139,9 @@ function liveWorktree(p) {
 // What only goes on the list, one the user changed among them until it is sent.
 const onList = (st) => st.items.filter((x) => x.tier === "list" && !x.closed && !x.voided);
 
-// Every session with items: 必問 first, then the rest to review, then those with a list only. `items` wait for the user, `listed` never do;
+// Every open session with items: 必問 first, then the rest to review, then those with a list only. `items` wait for the user, `listed` never do;
 // `due` says there is something to review or to send. Two sessions in one worktree are two cells.
-export function reviewCells({ now = Date.now(), events = readEvents(now - 60 * 86400_000), every = everyWorktree() } = {}) {
+export function reviewCells({ now = Date.now(), events = readEvents(now - 60 * 86400_000), every = everyWorktree(), owner = ownerFinder(events) } = {}) {
   const names = readNames();
   const cells = [];
   for (const { wt: recorded, st } of every.list) {
@@ -153,8 +151,8 @@ export function reviewCells({ now = Date.now(), events = readEvents(now - 60 * 8
     if (!wt || wt.path !== recorded.path) continue;
     const groups = new Map();
     for (const x of [...st.open.filter((x) => x.tier !== "list"), ...list]) {
-      const s = sessionNow(x.session, events);
-      groups.set(s, [...(groups.get(s) ?? []), x]);
+      const { session, shown } = owner(wt, st, x);
+      if (shown) groups.set(session, [...(groups.get(session) ?? []), x]);
     }
     let i = 0;
     for (const [session, all] of groups) {
@@ -186,15 +184,17 @@ export function reviewCells({ now = Date.now(), events = readEvents(now - 60 * 8
   return { cells: cells.sort((a, b) => must(b) - must(a) || b.due - a.due), broken: every.broken };
 }
 
-// How many items wait and in how many sessions, for the reminder line; no page data is built.
-export function waitingTally({ events = readEvents(Date.now() - 60 * 86400_000), every = everyWorktree() } = {}) {
+// How many items wait and in how many open sessions, for the reminder line; no page data is built.
+export function waitingTally({ events = readEvents(Date.now() - 60 * 86400_000), every = everyWorktree(), owner = ownerFinder(events) } = {}) {
   let count = 0;
   const sessions = new Set();
   for (const { wt, st } of every.list) {
     if (!fs.existsSync(wt.path)) continue;
     for (const x of waitingItems(st)) {
+      const { session, shown } = owner(wt, st, x);
+      if (!shown) continue;
       count++;
-      sessions.add(cellKey(wt.path, sessionNow(x.session, events)));
+      sessions.add(cellKey(wt.path, session));
     }
   }
   return { count, sessions: sessions.size };
