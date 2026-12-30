@@ -3,8 +3,13 @@ const svg = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</
 const ic = { ok: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'), stop: svg('<path d="M9 6v12M15 6v12"/>'), go: svg('<path d="M8 5.5l10 6.5-10 6.5z"/>') };
 const $ = (q) => document.querySelector(q);
 
+// Opened by the console the address ends in #key=<one-time key>&at=<session>; else in #<session>, or nothing.
+const opened = new URLSearchParams(location.hash.slice(1));
+let key = opened.get("key");
+
 let S = null;
-let cur = location.hash.slice(1) || null;
+let cur = (key ? opened.get("at") : location.hash.slice(1)) || null;
+if (key) history.replaceState(null, "", cur ? `#${cur}` : "/");
 // Opened by hand: a session with nothing to review stays on screen.
 let picked = !!cur;
 let lost = false;
@@ -34,7 +39,7 @@ const block = (b) =>
 
 function figure(x, p) {
   if (!p) return "";
-  if (p.shot) return `<figure><div class="pic"><img src="shot/${encodeURIComponent(x.id)}/${p.shot}" alt="${E(p.cap)}"></div><figcaption>${E(p.cap)}</figcaption></figure>`;
+  if (p.shot) return `<figure><div class="pic"><img data-shot="shot/${encodeURIComponent(x.id)}/${p.shot}" alt="${E(p.cap)}"></div><figcaption>${E(p.cap)}</figcaption></figure>`;
   if (p.blocks) return `<figure><div class="pic" role="img" aria-label="${E(p.cap)}">${p.blocks.map(block).join("")}</div><figcaption>示意圖：${E(p.cap)}</figcaption></figure>`;
   return `<figure><div class="pic note">${p.state === "wait" ? "圖還在畫，文字可以先審" : "這張圖沒有畫出來，請看文字"}</div><figcaption></figcaption></figure>`;
 }
@@ -102,8 +107,31 @@ function drawSide() {
   if (focused) nav.querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus();
 }
 
+const shots = new Map();
+
+// An <img> cannot send the token: the last copy shows at once, a fresh one replaces it.
+function loadShots() {
+  for (const img of document.querySelectorAll("img[data-shot]")) {
+    const from = img.dataset.shot;
+    if (shots.has(from)) img.src = shots.get(from);
+    call(from)
+      .then(async (r) => {
+        const next = r.ok ? URL.createObjectURL(await r.blob()) : "data:,";
+        URL.revokeObjectURL(shots.get(from));
+        shots.set(from, next);
+        for (const i of document.querySelectorAll("img[data-shot]")) if (i.dataset.shot === from) i.src = next;
+      })
+      .catch(() => {});
+  }
+}
+
 function drawMain() {
   held = false;
+  paintMain();
+  loadShots();
+}
+
+function paintMain() {
   const M = $("main");
   const c = cell();
   if (!c) {
@@ -142,9 +170,13 @@ function notice(text) {
   noticeTimer = setTimeout(() => ($("#notice").textContent = ""), 8000);
 }
 
+// Kept for this address alone, port included; a cookie would go to every other server on 127.0.0.1.
+const TOKEN = "wtc-review-token";
+const call = (what, init = {}) => fetch(what, { ...init, headers: { ...init.headers, "x-review-token": localStorage.getItem(TOKEN) ?? "" } });
+
 async function post(what, body) {
   try {
-    const r = await fetch(what, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const r = await call(what, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     if (r.ok) return true;
     notice((await r.json().catch(() => null))?.error ?? "沒有存下來，請在中控台說「開審核頁」重開這一頁");
   } catch {
@@ -231,37 +263,92 @@ document.addEventListener("submit", async (e) => {
 });
 
 let was = null;
-const events = new EventSource("events");
-events.addEventListener("state", (e) => {
-  lost = false;
-  S = JSON.parse(e.data);
-  const c = cell();
-  // The session just sent: on to the next one that waits.
-  if (c?.sent && was === cur) {
-    cur = S.cells.find(due)?.key ?? null;
-    picked = false;
-    $("main").scrollTop = 0;
-  }
-  was = c && !c.sent ? c.key : null;
-  draw();
-});
-events.addEventListener("answer", (e) => {
-  const a = JSON.parse(e.data);
-  const x = S && itemOf(a.item);
-  const mine = x?.asks.find((y) => y.id === a.id);
-  if (mine) Object.assign(mine, { a: a.a, state: a.state });
-  const p = document.getElementById(`a-${a.id}`);
-  if (p) p.textContent = a.a || STATE[a.state];
-});
-events.addEventListener("answered", (e) => {
-  const c = S.cells.find((x) => every(x).some((y) => y.id === JSON.parse(e.data).item));
-  if (c && c.key !== cur) {
-    fresh.add(c.key);
-    drawSide();
-  }
-});
-events.addEventListener("notice", (e) => notice(JSON.parse(e.data).text));
-events.onerror = () => {
-  lost = true;
-  if (S) drawSide();
+let version = null;
+const typed = () => typing() || [...ui.values()].some((u) => u.ask || u.eval);
+const on = {
+  state(s) {
+    // The server was updated under a page that stays open for days.
+    if (version && version !== s.version && !typed()) return location.reload();
+    version ??= s.version;
+    lost = false;
+    S = s;
+    const c = cell();
+    // The session just sent: on to the next one that waits.
+    if (c?.sent && was === cur) {
+      cur = S.cells.find(due)?.key ?? null;
+      picked = false;
+      $("main").scrollTop = 0;
+    }
+    was = c && !c.sent ? c.key : null;
+    draw();
+  },
+  answer(a) {
+    const x = S && itemOf(a.item);
+    const mine = x?.asks.find((y) => y.id === a.id);
+    if (mine) Object.assign(mine, { a: a.a, state: a.state });
+    const p = document.getElementById(`a-${a.id}`);
+    if (p) p.textContent = a.a || STATE[a.state];
+  },
+  answered({ item }) {
+    const c = S.cells.find((x) => every(x).some((y) => y.id === item));
+    if (c && c.key !== cur) {
+      fresh.add(c.key);
+      drawSide();
+    }
+  },
+  notice: ({ text }) => notice(text),
 };
+
+// Reads the event stream to its end; false when this browser is not let in.
+async function listen() {
+  if (key) {
+    const r = await call("pair", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) });
+    key = null;
+    const { token } = r.ok ? await r.json() : {};
+    if (token) localStorage.setItem(TOKEN, token);
+  }
+  const r = await call("events");
+  if (r.status === 403) return false;
+  if (!r.ok) return true;
+  const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+  let rest = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return true;
+    const parts = (rest + value).split("\n\n");
+    rest = parts.pop();
+    for (const p of parts) {
+      const m = p.match(/^event: (\w+)\ndata: (.*)$/);
+      if (m) on[m[1]]?.(JSON.parse(m[2]));
+    }
+  }
+}
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function locked() {
+  S = null;
+  $("header").innerHTML = "<h1>每日審核</h1>";
+  $("nav").innerHTML = "";
+  $("main").innerHTML = '<div class="empty"><h2>這個瀏覽器還沒認證</h2><p>請在中控台說「開審核頁」。認證一次之後，直接打開這個網址就能審。</p></div>';
+}
+
+// Another tab of this browser was let in: this one is too.
+const letIn = () => new Promise((r) => addEventListener("storage", r, { once: true }));
+
+async function run() {
+  for (;;) {
+    const open = await listen().catch(() => true);
+    if (!open) {
+      locked();
+      await letIn();
+      continue;
+    }
+    lost = true;
+    if (S) drawSide();
+    await pause(1000);
+  }
+}
+
+addEventListener("hashchange", () => location.hash.startsWith("#key=") && location.reload());
+run();

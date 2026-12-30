@@ -78,19 +78,25 @@ const item = (wt, over = {}) => {
 const clear = () => fs.rmSync(path.join(tmp, "log", "reviews"), { recursive: true, force: true });
 const opened = () => (fs.existsSync(path.join(tmp, "opened")) ? fs.readFileSync(path.join(tmp, "opened"), "utf8").trim().split("\n") : []);
 
-// A browser of sorts: takes the one-time address, keeps the cookie, listens to the events.
-async function browse(url) {
-  const res = await fetch(url, { redirect: "manual" });
-  assert.equal(res.status, 303);
-  const cookie = res.headers.get("set-cookie").split(";")[0];
-  const base = new URL(res.headers.get("location"), url).href.split("#")[0];
-  const origin = new URL(url).origin;
-  const b = { cookie, base, origin, at: res.headers.get("location").split("#")[1] ?? null, setCookie: res.headers.get("set-cookie"), state: null, events: [] };
-  b.get = (p, headers = { cookie }) => fetch(base + p, { headers });
-  b.post = (p, body, headers = {}) => fetch(base + p, { method: "POST", headers: { cookie, origin, "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+const pair = (origin, key, headers = {}) => fetch(`${origin}/pair`, { method: "POST", headers: { origin, "content-type": "application/json", ...headers }, body: JSON.stringify({ key }) });
+
+// A browser of sorts: trades the address's one-time key for its token unless it has one, listens to the events.
+async function browse(url, token = null) {
+  const { origin, hash } = new URL(url);
+  const named = new URLSearchParams(hash.slice(1));
+  if (!token) {
+    const res = await pair(origin, named.get("key"));
+    assert.equal(res.status, 200);
+    ({ token } = await res.json());
+  }
+  const base = `${origin}/`;
+  const mine = { "x-review-token": token };
+  const b = { token, base, origin, at: named.get("at"), state: null, events: [] };
+  b.get = (p, headers = mine) => fetch(base + p, { headers });
+  b.post = (p, body, headers = {}) => fetch(base + p, { method: "POST", headers: { ...mine, origin, "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
   const stop = new AbortController();
   b.close = () => stop.abort();
-  const stream = await fetch(`${base}events`, { headers: { cookie }, signal: stop.signal });
+  const stream = await fetch(`${base}events`, { headers: mine, signal: stop.signal });
   (async () => {
     let rest = "";
     for await (const d of stream.body.pipeThrough(new TextDecoderStream())) {
@@ -108,6 +114,14 @@ async function browse(url) {
   await until(() => b.state);
   b.cell = (id) => b.state.cells.find((c) => c.id === id);
   return b;
+}
+
+async function openTab(count) {
+  await until(() => !open.runningPage()?.open);
+  process.env.WORKTREE_CONSOLE_REVIEW_PAGE = "on";
+  open.showPage();
+  process.env.WORKTREE_CONSOLE_REVIEW_PAGE = "off";
+  await until(() => opened().length > count);
 }
 
 const cli = (cwd, args) => spawnSync(process.execPath, [CONSOLE, "review", ...args], { cwd, encoding: "utf8", env: { ...process.env, WORKTREE_CONSOLE_REVIEW_PAGE: "on" } });
@@ -130,19 +144,22 @@ test("審核頁：必問一記下就開、停在那個 session；已經開著只
   const listen = spawnSync("lsof", ["-nP", "-a", "-p", String(open.runningPage().pid), "-iTCP", "-sTCP:LISTEN"], { encoding: "utf8" }).stdout;
   if (listen) assert.match(listen, /127\.0\.0\.1:\d+ \(LISTEN\)/);
   assert.doesNotMatch(listen, /\*:\d+/);
-  assert.equal((await fetch(url, { redirect: "manual" })).status, 403, "網址裡的憑證只能用一次");
-  assert.match(page.setCookie, /Path=\/r\/[\w-]{16}\/; HttpOnly; SameSite=Strict/);
-  for (const p of ["", "app.js", "style.css", "events"]) assert.equal((await page.get(p, {})).status, 403, `沒帶憑證：${p}`);
-  assert.equal((await fetch(`${page.origin}/`)).status, 403);
+  const key = new URLSearchParams(new URL(url).hash.slice(1)).get("key");
+  assert.equal((await pair(page.origin, key)).status, 403, "網址裡的憑證只能用一次");
+  const shell = await fetch(page.base);
+  assert.equal(shell.status, 200);
+  assert.equal(shell.headers.get("set-cookie"), null, "cookie 會送給本機其他網頁，不能用");
+  assert.doesNotMatch(await shell.text(), /alpha|beta/, "沒認證只拿得到空白的頁面");
+  assert.equal((await page.get("events", {})).status, 403, "沒帶憑證");
+  assert.equal((await fetch(`${page.origin}/r/abc/`)).status, 403);
   const it = page.cell("alpha").items[0];
   const press = { a: "pass", id: it.id, seen: it.stamp };
-  assert.equal((await page.post("act", press, { cookie: "" })).status, 403);
-  assert.equal((await page.post("act", press, { cookie: `wtc_review=${"x".repeat(43)}` })).status, 403);
+  assert.equal((await page.post("act", press, { "x-review-token": "" })).status, 403);
+  assert.equal((await page.post("act", press, { "x-review-token": "x".repeat(43) })).status, 403);
   assert.equal((await page.post("act", press, { origin: "http://127.0.0.1:5173" })).status, 403, "別的本機網頁不能代送");
-  const spoofed = await new Promise((resolve) => http.get(page.base, { headers: { cookie: page.cookie, host: "evil.example" } }, (r) => resolve(r.statusCode)));
+  const spoofed = await new Promise((resolve) => http.get(page.base, { headers: { "x-review-token": page.token, host: "evil.example" } }, (r) => resolve(r.statusCode)));
   assert.equal(spoofed, 403);
-  const secretValue = page.cookie.split("=")[1];
-  const key = new URL(url).searchParams.get("key");
+  const secretValue = page.token;
   const written = spawnSync("grep", ["-rlE", `${secretValue}|${key}`, path.join(tmp, "log"), path.join(tmp, "home")], { encoding: "utf8" }).stdout;
   assert.equal(written, "", "憑證不寫檔");
   assert.doesNotMatch(spawnSync("ps", ["-axo", "command="], { encoding: "utf8" }).stdout, new RegExp(`${secretValue}|${key}`), "也不出現在行程的指令列");
@@ -176,10 +193,15 @@ test("審核頁：必問一記下就開、停在那個 session；已經開著只
   assert.equal(page.state.cells.at(-1).id, "alpha", "送出的排到後面");
 
   const again = cli(b.dir, ["page"]);
-  assert.match(again.stdout, /^已打開每日審核頁：http:\/\/127\.0\.0\.1:\d+\/（待審 1 件）/);
-  assert.doesNotMatch(again.stdout, /key|\/r\//, "印出的網址不帶憑證");
-  await until(() => opened().length === 2);
+  assert.match(again.stdout, /^每日審核頁已經開著：http:\/\/127\.0\.0\.1:\d+\/（待審 1 件）/);
+  assert.doesNotMatch(again.stdout, /key|#/, "印出的網址不帶憑證");
+  await wait(1500);
+  assert.equal(opened().length, 1, "說「開審核頁」也不再多開分頁");
   page.close();
+  await until(() => !open.runningPage().open);
+  assert.match(cli(b.dir, ["page"]).stdout, /^已打開每日審核頁：/);
+  await until(() => opened().length === 2);
+  (await browse(opened()[1], page.token)).close();
 });
 
 test("打字問：先看備好的資料、邊寫邊送；查不到才翻程式碼；等回答時可以審別件；答完寫一行 ask", async () => {
@@ -192,12 +214,7 @@ test("打字問：先看備好的資料、邊寫邊送；查不到才翻程式�
   item(wt);
   item(wt, { question: "另一件？" });
   const count = opened().length;
-  open.showPage({ force: true });
-  const env = process.env.WORKTREE_CONSOLE_REVIEW_PAGE;
-  process.env.WORKTREE_CONSOLE_REVIEW_PAGE = "on";
-  open.showPage({ force: true });
-  process.env.WORKTREE_CONSOLE_REVIEW_PAGE = env;
-  await until(() => opened().length > count);
+  await openTab(count);
   const page = await browse(opened().at(-1));
   const [x, y] = page.cell("asking").items;
   await page.post("ask", { id: x.id, q: "舊的檔會不見嗎？" });
@@ -226,7 +243,7 @@ test("頁面上的字：每個按鈕與狀態照定稿，沒有「全部通過�
   const order = ["<h3>${E(x.question)}", "為什麼要決定</dt>", '"目前打算"', '"不這樣做的話"'].map((k) => js.indexOf(k));
   assert.ok(order.every((i) => i > 0));
   assert.ok(order[1] < order[2] && order[2] < order[3]);
-  assert.match(fs.readFileSync(path.join(scripts, "review-page.mjs"), "utf8"), /default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'/);
+  assert.match(fs.readFileSync(path.join(scripts, "review-page.mjs"), "utf8"), /default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; connect-src 'self'/);
 });
 
 test("頁面資料：同一個 worktree 兩個 session 分兩格；代回件帶原文；舊紀錄寫明沒有說明；資料夾不在的不列", () => {
@@ -318,10 +335,7 @@ test("真的截圖直接用：改前放「不這樣做」、改後放「目前�
   fs.symlinkSync(path.join(dir, ".env"), path.join(dir, "link.png"));
   const x = item(wt, { screens: { after: path.join(dir, "a.png"), before: path.join(dir, "fake.png"), prototype: path.join(dir, "link.png") } });
   const count = opened().length;
-  process.env.WORKTREE_CONSOLE_REVIEW_PAGE = "on";
-  open.showPage({ force: true });
-  process.env.WORKTREE_CONSOLE_REVIEW_PAGE = "off";
-  await until(() => opened().length > count);
+  await openTab(count);
   const page = await browse(opened().at(-1));
   await until(() => page.cell("shots"));
   assert.deepEqual(page.cell("shots").items[0].pics.map((p) => p.shot), ["after", "before"]);
@@ -422,8 +436,8 @@ test("只列清單的件：不算待審、不提醒、不擋合併；想改就�
   assert.deepEqual(review.unreviewed(review.stateOf(a.wt)), []);
 
   const before = opened().length;
-  cli(a.dir, ["page"]);
-  const url = await until(() => opened()[before]);
+  await openTab(before);
+  const url = opened()[before];
   const page = await browse(url);
   const cell = () => page.cell("listed");
   const [x] = cell().listed;

@@ -21,7 +21,7 @@ export function ownVersion() {
 
 const newer = (a, b) => String(a).localeCompare(String(b), "en", { numeric: true }) > 0;
 
-// The running server: its pid, port and version; null when the record is stale.
+// The running server: its pid, port, version and whether a browser has the page open; null when the record is stale.
 export function runningPage() {
   try {
     const v = JSON.parse(fs.readFileSync(pageFile(), "utf8"));
@@ -45,16 +45,18 @@ export function spawnDetached(script, args) {
   p.unref();
 }
 
+export const NOT_OPENED = "審核頁打不開：再說一次「開審核頁」；還是不行，就是 127.0.0.1:4517 被別的程式占用，先關掉它";
+
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-// `force` opens a tab even when the page is already open somewhere; `focus` is the worktree (and session) to stop at.
+// Opens a tab unless the page is open already; `focus` is the worktree (and session) to stop at.
 // With `wait` it returns the page's address, without the one-time key: that goes to the browser only.
-export function showPage({ focus = null, session = null, force = false, wait = false } = {}) {
+export function showPage({ focus = null, session = null, wait = false } = {}) {
   if (pageOff()) return null;
   try {
     fs.mkdirSync(stateDir(), { recursive: true });
     const tmp = `${requestFile()}.${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify({ at: Date.now(), focus, session, force }));
+    fs.writeFileSync(tmp, JSON.stringify({ at: Date.now(), focus, session }));
     fs.renameSync(tmp, requestFile());
     let live = runningPage();
     if (live && newer(ownVersion(), live.version)) {
