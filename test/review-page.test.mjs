@@ -76,7 +76,7 @@ const item = (wt, over = {}) => {
   return r.line;
 };
 const clear = () => fs.rmSync(path.join(tmp, "log", "reviews"), { recursive: true, force: true });
-const opened = () => (fs.existsSync(path.join(tmp, "opened")) ? fs.readFileSync(path.join(tmp, "opened"), "utf8").trim().split("\n") : []);
+const opened = () => (fs.existsSync(path.join(tmp, "opened")) ? fs.readFileSync(path.join(tmp, "opened"), "utf8").trim().split("\n").filter(Boolean) : []);
 
 const pair = (origin, key, headers = {}) => fetch(`${origin}/pair`, { method: "POST", headers: { origin, "content-type": "application/json", ...headers }, body: JSON.stringify({ key }) });
 
