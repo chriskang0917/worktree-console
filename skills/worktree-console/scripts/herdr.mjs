@@ -294,37 +294,48 @@ function toolInput(name, input) {
 }
 
 // What the transcript and screen alone say, without herdr's state: the third opinion of the audit.
-function inferredKind(t, file, onScreen) {
+function inferredKind(t, file, onScreen, asks) {
   if (!t) return "unknown";
   if (t.phase === "fresh") return "idle";
   if (t.phase === "running") return "busy";
-  if (t.phase === "tool") return promptOnScreen(onScreen()) ? (t.pending.name === MENU_TOOL ? "waiting" : "permission") : "busy";
+  if (t.phase === "tool") return asks(onScreen()) ? (t.pending.name === MENU_TOOL ? "waiting" : "permission") : "busy";
   if (goalInTranscript(file) === true) return "busy";
   return agentStatus({ state: "done", lastAssistantMessage: t.text, finalMessage: t.final }).kind;
+}
+
+// The call a blocked session waits on: the transcript's open one, or what the manager says when that one is missing or another
+// (a subagent's request shows in the main transcript only as its Agent call).
+function waitingCall(pending, ask) {
+  if (pending && (pending.name === MENU_TOOL || !ask?.msg || ask.msg.includes(pending.name))) return pending;
+  return ask?.kind === "question" ? { name: MENU_TOOL, input: null } : { name: "授權請求", input: ask?.msg || "畫面上開著要人回答的對話框" };
 }
 
 // herdr's idle/working/blocked/done/unknown turned into Orca's agent shape. An open menu in the transcript wins over
 // whatever herdr says; blocked is told apart by the pending tool; done/idle/unknown count as stopped only once the turn
 // is over. A transcript that stays unreadable (or behind herdr's blocked) for 30 s makes the session an anomaly.
-export function herdrAgent(a, readScreen = screenLines) {
+// A manager that says what a blocked session waits for passes it as `a.ask`, so nothing has to wait for the transcript;
+// `doubt` looks for a prompt on the screen even when the status denies one, and `asks` is how to spot it.
+export function herdrAgent(a, readScreen = screenLines, { asks = promptOnScreen, doubt = false, from = "herdr" } = {}) {
   const raw = a.agent_status ?? "unknown";
   const file = transcriptFile(a);
   const read = file ? readTranscript(file) : null;
   const t = read ? transcriptState(read.entries, { truncated: read.truncated }) : null;
   let lines;
   const onScreen = () => (lines ??= readScreen(a.pane_id) ?? []);
-  const behind = raw === "blocked" ? t?.phase !== "tool" : raw === "unknown" && !t;
+  const hidden = doubt && raw !== "blocked" && (!t || t.phase === "tool" || t.phase === "fresh") && asks(onScreen());
+  const behind = raw === "blocked" ? t?.phase !== "tool" && !a.ask : raw === "unknown" && !t && !hidden;
   const lost = waitedFor(a.pane_id, behind) >= graceMs();
   let state;
   if (t?.phase === "tool" && t.pending.name === MENU_TOOL) state = "blocked";
   else if (behind) state = lost ? "anomaly" : "working";
-  else if (raw === "blocked") state = "blocked";
+  else if (raw === "blocked" || hidden) state = "blocked";
   else if (raw === "working") state = "working";
   else if (!t) state = raw;
   else if (t.phase === "fresh") state = "idle";
-  else if (t.phase === "tool") state = promptOnScreen(onScreen()) ? "blocked" : "working";
+  else if (t.phase === "tool") state = asks(onScreen()) ? "blocked" : "working";
   else state = turnDone(t, file) ? "done" : "working";
   const blocked = state === "blocked";
+  const call = blocked ? waitingCall(t?.phase === "tool" ? t.pending : null, a.ask) : null;
   return {
     paneKey: a.pane_id,
     state,
@@ -332,12 +343,12 @@ export function herdrAgent(a, readScreen = screenLines) {
     lastAssistantMessage: t?.text ?? "",
     finalMessage: t?.final ?? "",
     stateStartedAt: t?.at ?? null,
-    toolName: blocked ? t.pending.name : null,
-    toolInput: blocked ? toolInput(t.pending.name, t.pending.input) : null,
-    ...(blocked && t.pending.name === MENU_TOOL && t.pending.lead ? { menuLead: t.pending.lead } : {}),
+    toolName: call?.name ?? null,
+    toolInput: call ? toolInput(call.name, call.input) : null,
+    ...(call?.name === MENU_TOOL && call.lead ? { menuLead: call.lead } : {}),
     transcript: t ? file : null,
     ...(state === "anomaly" ? { screen: onScreen() } : {}),
-    herdr: { raw, inferred: inferredKind(t, file, onScreen), transcript: !!t, name: a.name ?? null },
+    herdr: { raw, inferred: inferredKind(t, file, onScreen, asks), transcript: !!t, name: a.name ?? null, from },
   };
 }
 

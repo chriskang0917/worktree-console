@@ -11,6 +11,7 @@ import { askFirstCheck } from "./ask-first.mjs";
 import { askFormatCheck } from "./ask-format.mjs";
 import { freshCheck } from "./fresh-check.mjs";
 import { layoutCheck } from "./layout-check.mjs";
+import { terminalTab } from "./terminal-env.mjs";
 import { KEEPALIVE_REPLY, KEEPALIVE_TEXT } from "./keepalive-text.mjs";
 
 const SMALL_WINDOW = 200_000;
@@ -22,7 +23,7 @@ const NATIVE_1M = /claude-(opus-4-[78]|opus-5|sonnet-5|fable-5|mythos)/i;
 const MANUAL_COMMAND = /<command-name>\/(?:worktree-console:)?handoff<\/command-name>/;
 const GOAL_SET = /Goal set/;
 const GOAL_EVIDENCE = "收工前須在本 session 重新執行並貼出 `/goal` 全部證據";
-const UNSUPPORTED = "自動交棒只支援 Orca、herdr 與 Herdr app：這個終端機三者都不是（沒有 HERDR_ENV=1、HC_TERMINAL_ID，也沒有 ORCA_TERMINAL_HANDLE），沒辦法自動開新 session。";
+const UNSUPPORTED = "自動交棒只支援 Orca、herdr 與 Herdr app，以及 Rex：這個終端機四者都不是（沒有 TERM_PROGRAM=rex 加 REX_BLOCK、HERDR_ENV=1、HC_TERMINAL_ID，也沒有 ORCA_TERMINAL_HANDLE），沒辦法自動開新 session。";
 const ENDED = new Set(["end_turn", "stop_sequence", "max_tokens", "refusal"]);
 const BACKGROUND_LAUNCHED = /^(?:Workflow launched in background\.|Async agent launched successfully\.)/;
 const TASK_ENDED = new Set(["completed", "failed", "killed", "stopped"]);
@@ -80,7 +81,7 @@ function optedOut() {
 }
 
 // Sessions the worktree console opened as throwaway (a temporary worktree or an extra tab) never hand off.
-export function throwaway(cwd, handle = process.env.ORCA_TERMINAL_HANDLE) {
+export function throwaway(cwd, handle = process.env.TERM_PROGRAM === "rex" ? terminalTab()?.handle : process.env.ORCA_TERMINAL_HANDLE) {
   const list = readJson(path.join(path.dirname(consoleRegistry()), "disposable.json"), []);
   if (!Array.isArray(list)) return false;
   let here = cwd ?? "";
@@ -400,13 +401,7 @@ function keepOldTab(ctx) {
   );
 }
 
-// The tab this session runs in: herdr first, then the Herdr app, then Orca; null in any other terminal.
-export function terminalOf(env = process.env) {
-  if (env.HERDR_ENV === "1") return { kind: "herdr", handle: env.HERDR_PANE_ID ?? null, paneKey: env.HERDR_PANE_ID ?? null };
-  if (env.HC_TERMINAL_ID) return { kind: "herdr-app", handle: env.HC_TERMINAL_ID, paneKey: `hc:${env.HC_TERMINAL_ID}` };
-  if (env.ORCA_TERMINAL_HANDLE) return { kind: "orca", handle: env.ORCA_TERMINAL_HANDLE, paneKey: env.ORCA_PANE_KEY ?? null };
-  return null;
-}
+export { terminalTab as terminalOf };
 
 function orcaBin() {
   return process.env.ORCA_BIN || "orca";
@@ -807,6 +802,55 @@ async function herdrAppHandoff(ctx) {
   closer.unref();
 }
 
+// Rex's version of the same steps: a tab in this Rex session running claude with a session id chosen here, the old
+// terminal closed last.
+async function rexHandoff(ctx) {
+  const { session, oldHandle, cwd, mode, note, goal, question, isConsole, cache } = ctx;
+  const fail = failer(ctx);
+  const rex = await import("../skills/worktree-console/scripts/rex-cli.mjs");
+  const tree = rex.rexTree();
+  const where = tree.ok ? rex.tabIn(tree.sessions, oldHandle) : null;
+  if (!where) return fail("開新分頁", tree.ok ? "找不到舊分頁所在的 Rex session" : tree.code);
+  const name = sessionName(oldHandle, isConsole, rex.DEFAULT_LABEL.test(where.window.label ?? "") ? null : where.window.label);
+  const sessionId = crypto.randomUUID();
+  const { choice, argv: launch } = backendFor(ctx);
+  const omp = choice.backend === "omp";
+  const since = Date.now();
+  const argv = omp ? launch({}) : ["claude", ...(name ? ["--name", name] : []), "--session-id", sessionId, ...(mode ? ["--permission-mode", mode] : [])];
+  const transcript = async () => (omp ? ompTranscript(cwd, since) : appTranscript(sessionId));
+  const made = rex.openTab({ session: where.session.id, label: name ?? path.basename(cwd), cwd, argv, opened: (block) => rex.REX_TABS.remember(block, omp ? null : sessionId, cwd) });
+  if (!made.ok) return fail("開新分頁", made.code);
+  const block = made.block;
+  ctx.newHandle = block;
+  updateEvent(session, { status: "switching", newHandle: block, newPaneKey: `rex:${block}` });
+
+  const ready = rex.waitReady(block, Number(process.env.AUTO_HANDOFF_READY_MS || 60000));
+  if (!ready.ok) return fail("等新分頁就緒", ready.code);
+
+  const instruction = takeoverInstruction({ note, question, goal, isConsole, cache });
+  const sent = rex.sendText(block, instruction);
+  if (!sent.ok) return fail("送出接手指令", sent.code);
+
+  const arrived = await until(async () => receivedIn(await transcript(), instruction), Number(process.env.AUTO_HANDOFF_DELIVER_MS || 60000));
+  if (!arrived) return fail("確認接手指令送達", "新 session 沒收到接手指令");
+
+  const screen = () => (rex.screenLines(block) ?? []).join("\n");
+  if (goal) {
+    const read = await until(async () => ["done", "idle"].includes(rex.blockState(block).raw) && replied(await transcript()), Number(process.env.AUTO_HANDOFF_FIRST_TURN_MS || 600000));
+    if (!read) return fail("等新 session 讀完交棒說明", "逾時");
+    const goalSent = rex.sendText(block, omp ? await ompGoalText(goal) : `/goal ${goal}`);
+    if (!goalSent.ok) return fail("送出 /goal", goalSent.code);
+    const set = await until(() => (omp ? OMP_GOAL_SET : GOAL_SET).test(screen()), Number(process.env.AUTO_HANDOFF_GOAL_MS || 30000));
+    if (!set) return fail("確認 Goal set", /Pasted text|paste again to expand/i.test(screen()) ? "/goal 被當成貼上內容收起，請先清空新分頁的輸入框再貼" : "新分頁畫面沒出現 Goal set");
+  }
+
+  if (isConsole) swapConsole(oldHandle, block);
+  if (ctx.keepOld) return keepOldTab(ctx);
+  updateEvent(session, { status: "done" });
+  const closer = spawn(rex.rexBin(), ["--autostart=false", "block", "close", "-s", oldHandle, oldHandle], { detached: true, stdio: "ignore" });
+  closer.unref();
+}
+
 async function stop(input) {
   const session = input.session_id;
   if (!session) return;
@@ -854,7 +898,7 @@ async function stop(input) {
     const full = readEntries(input.transcript_path);
     st.pending.goal = activeGoal(full);
     writeJson(stateFile(session), st);
-    const term = terminalOf();
+    const term = terminalTab();
     if (term?.handle) {
       updateEvent(session, {
         status: "writing",
@@ -890,7 +934,7 @@ async function stop(input) {
   st.done = true;
   writeJson(stateFile(session), st);
 
-  const term = terminalOf();
+  const term = terminalTab();
   const oldHandle = term?.handle;
   if (!oldHandle) {
     return tellUser(
@@ -903,7 +947,7 @@ async function stop(input) {
       ].join("\n"),
     );
   }
-  await ({ herdr: herdrHandoff, "herdr-app": herdrAppHandoff }[term.kind] ?? orcaHandoff)({
+  await ({ herdr: herdrHandoff, "herdr-app": herdrAppHandoff, rex: rexHandoff }[term.kind] ?? orcaHandoff)({
     session,
     oldHandle,
     cwd: input.cwd,
@@ -936,7 +980,7 @@ function sessionStart() {
         hookEventName: "SessionStart",
         additionalContext: [
           "auto-handoff（自動交棒）還沒設定過。先照常處理使用者的要求，在你這個 session 第一則回覆的最後用一句話問使用者一次：",
-          "「要不要開啟自動交棒？開啟後 context 用到模型上限的 40% 時，會先寫交棒說明，再自動開新 session 接手並關掉舊的（Orca、herdr 與 Herdr app 以外只寫說明並提示你）。」",
+          "「要不要開啟自動交棒？開啟後 context 用到模型上限的 40% 時，會先寫交棒說明，再自動開新 session 接手並關掉舊的（Orca、herdr、Herdr app 與 Rex 以外只寫說明並提示你）。」",
           `使用者回答要就執行 \`${cmd} enable\`，不要就執行 \`${cmd} disable\`；答案會永久記住，之後的 session 不再問。比例可用 \`${cmd} ratio 0.3\` 調整。`,
         ].join("\n"),
       },

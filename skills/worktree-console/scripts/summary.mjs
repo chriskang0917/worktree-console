@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { terminalHandle, withoutTerminal } from "../../../hooks/terminal-env.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const DEFAULT_MODEL = "sonnet";
@@ -16,7 +17,6 @@ const INPUT_MAX = 40_000;
 const TAIL_BYTES = 2 * 1024 * 1024;
 const REPLY_WAIT_MS = 5_000;
 const REPLY_POLL_MS = 100;
-const TERMINAL_ENV = ["HERDR_ENV", "HERDR_PANE_ID", "HERDR_TAB_ID", "HERDR_WORKSPACE_ID", "HC_TERMINAL_ID", "HC_SCOPE", "ORCA_TERMINAL_HANDLE", "ORCA_PANE_KEY"];
 
 export const SYSTEM_PROMPT = [
   "你把一個 coding agent 剛結束的這一輪回覆，摘要成給開發者本人看的繁體中文白話摘要。",
@@ -194,8 +194,7 @@ export function runSummary({ home = summaryHome(), handle, sessionId, since }) {
   const model = marker.model ?? summaryModel(home);
   const replyAt = replyTime(marker.transcript, marker.reply ?? "");
   const { cmd, args } = modelCommand(model);
-  const env = { ...process.env, WORKTREE_CONSOLE_SUMMARY_MODEL: model, WORKTREE_CONSOLE_SUMMARY_CHILD: "1" };
-  for (const k of TERMINAL_ENV) delete env[k];
+  const env = { ...withoutTerminal(), WORKTREE_CONSOLE_SUMMARY_MODEL: model, WORKTREE_CONSOLE_SUMMARY_CHILD: "1" };
   const res = spawnSync(cmd, args, { input: summaryPrompt(marker.reply ?? ""), encoding: "utf8", env, cwd: os.tmpdir(), timeout: marker.timeoutMs ?? timeoutMs(), killSignal: "SIGKILL", maxBuffer: 16 * 1024 * 1024 });
   const timedOut = res.error?.code === "ETIMEDOUT" || !!res.signal;
   const parsed = timedOut ? null : parseOutput(res.stdout);
@@ -221,12 +220,6 @@ function realpath(p) {
   } catch {
     return p;
   }
-}
-
-function terminalHandle() {
-  if (process.env.HERDR_ENV === "1") return process.env.HERDR_PANE_ID || null;
-  if (process.env.HC_TERMINAL_ID) return process.env.HC_TERMINAL_ID;
-  return process.env.ORCA_TERMINAL_HANDLE || null;
 }
 
 function consoleHandles(home) {

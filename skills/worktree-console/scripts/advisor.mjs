@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { withoutTerminal } from "../../../hooks/terminal-env.mjs";
 import {
   ANSWERS,
   BACKTEST,
@@ -920,9 +921,7 @@ export function modelCommand() {
 
 function askModel(prompt, timeout = 180000) {
   const { cmd, args } = modelCommand();
-  const env = { ...process.env };
-  for (const k of ["HERDR_ENV", "HERDR_PANE_ID", "HERDR_TAB_ID", "HERDR_WORKSPACE_ID"]) delete env[k];
-  const r = spawnSync(cmd, args, { input: prompt, encoding: "utf8", env, cwd: os.tmpdir(), timeout, killSignal: "SIGKILL" });
+  const r = spawnSync(cmd, args, { input: prompt, encoding: "utf8", env: withoutTerminal(), cwd: os.tmpdir(), timeout, killSignal: "SIGKILL" });
   if (r.error?.code === "ETIMEDOUT" || r.signal) return { text: null, error: "timeout" };
   return r.status === 0 ? { text: r.stdout, error: null } : { text: null, error: `exit ${r.status}` };
 }

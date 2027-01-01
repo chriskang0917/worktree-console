@@ -8,12 +8,13 @@
 
 | 環境 | 模式 |
 | --- | --- |
+| `TERM_PROGRAM=rex` 而且有 `REX_BLOCK` | Rex（見 `rex.md`） |
 | 有 `HERDR_ENV=1` | 舊 herdr（就算同時有 `HC_TERMINAL_ID`，例如在 Herdr app 的終端機裡再開 herdr，也是舊 herdr） |
 | 有 `HC_TERMINAL_ID`、沒有 `HERDR_ENV=1` | Herdr app |
 | 只有 `ORCA_TERMINAL_HANDLE` | Orca |
-| 都沒有 | 腳本報「worktree-console 只支援 Orca、herdr 與 Herdr app」 |
+| 都沒有 | 腳本報「worktree-console 只支援 Orca、herdr 與 Herdr app，以及 Rex」 |
 
-`console-log`、`auto-handoff` 與專注橫條的摘要監看三處 hook 用同一套順序。`hc` 或 `herdr-app` 叫不到（Herdr app 沒開）時腳本報 `[console] herdr-app-unreachable`，不改用別的工具。
+規則寫在 `hooks/terminal-env.mjs`，腳本、各個 hook 與專注橫條都用這一份。`hc` 或 `herdr-app` 叫不到（Herdr app 沒開）時腳本報 `[console] herdr-app-unreachable`，不改用別的工具。
 
 ## 啟動檢查（取代 SKILL.md 第 1 步）
 

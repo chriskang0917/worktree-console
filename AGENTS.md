@@ -4,10 +4,10 @@
 
 ## Tests
 
-- Inside a herdr tab, always run tests as
-  `env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_WORKSPACE_ID -u HERDR_TAB_ID npm test`.
+- Inside a herdr or Rex tab, always run tests as
+  `env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_WORKSPACE_ID -u HERDR_TAB_ID -u TERM_PROGRAM -u REX_BLOCK npm test`.
   Otherwise the handoff tests (and others that open tabs) open real tabs in
-  your herdr session.
+  your herdr or Rex session.
 - The focus band, `/focus-show` and tool-dots mod tests (`*.test.tsx`) run with
   `claude plugin test .`, `claude plugin test mods/focus-show` and
   `claude plugin test mods/tool-dots`.

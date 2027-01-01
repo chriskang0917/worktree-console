@@ -59,10 +59,11 @@ export function isConsole(handle) {
 }
 
 // Handles of other console sessions; `register` records this one (only a real console, see isConsoleSession)
-// and drops handles Orca no longer lists.
+// and drops handles the manager no longer lists. Rex and the others can't see each other's tabs, so neither drops the other's.
 export function consoleHandles(terminals, self, register = false) {
   const alive = new Set(terminals.map((t) => t.handle));
-  const handles = readRegistry().filter((h) => alive.has(h));
+  const foreign = (h) => !!self.handle && String(h).startsWith("block:") !== self.handle.startsWith("block:");
+  const handles = readRegistry().filter((h) => alive.has(h) || foreign(h));
   if (register && self.handle && isConsoleSession()) {
     try {
       fs.mkdirSync(consoleHome(), { recursive: true });
@@ -516,7 +517,7 @@ export function asksUser(text) {
 // Returns { kind, text, tool, input, menu } for one ps agent; text/input are verbatim.
 export function agentStatus(agent) {
   const state = agent?.state;
-  if (state === "anomaly") return { kind: "anomaly", text: "", raw: agent.herdr?.raw ?? null, screen: agent.screen ?? [] };
+  if (state === "anomaly") return { kind: "anomaly", text: "", raw: agent.herdr?.raw ?? null, from: agent.herdr?.from ?? "herdr", screen: agent.screen ?? [] };
   if (state === "working") return { kind: "busy", text: agent.prompt ?? "" };
   if ((state === "waiting" || state === "blocked") && agent.toolName === MENU_TOOL) {
     return { kind: "waiting", menu: parseMenu(agent.toolInput), text: "", ...(agent.menuLead ? { lead: agent.menuLead } : {}) };
@@ -545,7 +546,7 @@ export function parseMenu(input) {
 }
 
 export function lastActivity(status) {
-  if (status.kind === "anomaly") return clipChars(`herdr 回報 ${status.raw ?? "?"}，讀不到對話紀錄`);
+  if (status.kind === "anomaly") return clipChars(`${status.from ?? "herdr"} 回報 ${status.raw ?? "?"}，讀不到對話紀錄`);
   if (status.kind === "busy") return clipChars(status.text) || "—";
   if (status.kind === "permission") return clipChars(`${status.tool} ${status.input}`);
   if (status.kind === "waiting" && status.menu) return clipChars(status.menu[0].question);
@@ -1877,13 +1878,14 @@ export function reportLines(row, status, session = null, { again = false } = {})
   const lines = [`### ${LABELS[status.kind].split(" ")[0]} ${tag} ${title}`, ""];
   if (status.kind === "waiting" && status.menu) return [...lines, ...(status.lead ? [...quote(status.lead), ""] : []), ...menuLines(status.menu)];
   if (status.kind === "waiting" && menuOpen(session?.agent)) {
-    return [...lines, "> （讀不到選單內容，請到 Orca 分頁查看）"];
+    return [...lines, `> （讀不到選單內容，請到 ${session.agent.herdr?.from === "Rex" ? "Rex" : "Orca"} 分頁查看）`];
   }
   if (status.kind === "permission") return [...lines, `> **${status.tool}**`, ...quote(status.input)];
   if (status.kind === "anomaly") {
     const screen = (status.screen ?? []).filter((l) => l.trim());
-    const where = session?.handle ? `請到 herdr 分頁 ${session.handle} 看畫面後手動處理` : "請到 herdr 分頁看畫面後手動處理";
-    return [...lines, `> herdr 回報 ${status.raw ?? "?"}，但讀不到這個 session 的對話紀錄，分不出在等什麼；${where}。`, "", "子 session 畫面：", "```", ...(screen.length > 0 ? screen : ["（讀不到畫面）"]), "```"];
+    const from = status.from ?? "herdr";
+    const where = session?.handle ? `請到 ${from} 分頁 ${session.handle} 看畫面後手動處理` : `請到 ${from} 分頁看畫面後手動處理`;
+    return [...lines, `> ${from} 回報 ${status.raw ?? "?"}，但讀不到這個 session 的對話紀錄，分不出在等什麼；${where}。`, "", "子 session 畫面：", "```", ...(screen.length > 0 ? screen : ["（讀不到畫面）"]), "```"];
   }
   const { list, at, groups = [] } = status.kind === "waiting" ? textChoices(status.text) : { list: [] };
   const choices = (list, at) => list.map((o, i) => `- ${letter(i)}. ${o.label || o.code}${i === at ? "（建議）" : ""}`);

@@ -24,6 +24,7 @@ import {
   watcherText,
 } from "../skills/worktree-console/scripts/advisor.mjs";
 import { advisorReady, limitLockWait, oldHooks } from "../skills/worktree-console/scripts/advice.mjs";
+import { terminalTab } from "./terminal-env.mjs";
 
 const TAIL_BYTES = 4 * 1024 * 1024;
 const LOCK_WAIT_MS = 2000;
@@ -36,8 +37,10 @@ function readStdin() {
   }
 }
 
+// Orca and Herdr app tabs are never named here: their sessions are matched by folder.
 function terminalHandle() {
-  return process.env.HERDR_ENV === "1" ? (process.env.HERDR_PANE_ID ?? null) : null;
+  const tab = terminalTab();
+  return ["rex", "herdr"].includes(tab?.kind) ? tab.handle : null;
 }
 
 function consoleHandles() {

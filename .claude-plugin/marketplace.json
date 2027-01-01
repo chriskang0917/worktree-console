@@ -1,6 +1,6 @@
 {
   "name": "worktree-console",
-  "description": "worktree-console：在 Orca 或 herdr 裡用一個 Claude Code session 管所有 worktree session。",
+  "description": "worktree-console：在 Orca、herdr、Herdr app 或 Rex 裡用一個 Claude Code session 管所有 worktree session。",
   "owner": {
     "name": "chriskang",
     "email": "chriskang028@gmail.com"

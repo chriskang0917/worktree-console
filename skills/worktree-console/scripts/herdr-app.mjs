@@ -7,11 +7,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { autoReplyOf, readDelegated } from "./auto-reply.mjs";
-import { claudeProjectDir, consoleHome, lastActivity, realpath, recycledMark, sessionTag, stageOf } from "./lib.mjs";
-import { readEvents, transcriptFor } from "./log.mjs";
+import { consoleHome, lastActivity, realpath, recycledMark, sessionTag, stageOf } from "./lib.mjs";
+import { readEvents, transcriptFor, transcriptOf } from "./log.mjs";
 import { auditRows, draftOf, herdrAgent, isPrompt, linear, promptText, readTranscript, repoName, snapshotFrom, tabRenames, workspaceNamed } from "./herdr.mjs";
 import { terminalError } from "./terminals.mjs";
 import { launchArgv } from "./router.mjs";
+import { sessionStore } from "./session-store.mjs";
 import { isOmpFile, ompDraftOf } from "./omp.mjs";
 
 export const NAME = "herdr-app";
@@ -96,42 +97,8 @@ function writeJson(name, value) {
 }
 
 // Sessions the console started with `--session-id` (or resumed): hc never reports Claude's session id.
-function rememberSession(handle, sessionId, cwd) {
-  try {
-    writeJson(SESSIONS, { ...readJson(SESSIONS, {}), [handle]: { sessionId, cwd, at: new Date().toISOString() } });
-  } catch {}
-}
-
-function transcriptOf(sessionId, cwd) {
-  const direct = path.join(claudeProjectDir(cwd), `${sessionId}.jsonl`);
-  if (fs.existsSync(direct)) return direct;
-  const base = process.env.CLAUDE_PROJECTS_DIR || path.join(os.homedir(), ".claude", "projects");
-  try {
-    for (const d of fs.readdirSync(base)) {
-      const f = path.join(base, d, `${sessionId}.jsonl`);
-      if (fs.existsSync(f)) return f;
-    }
-  } catch {}
-  return null;
-}
-
-const mtime = (f) => {
-  try {
-    return fs.statSync(f).mtimeMs;
-  } catch {
-    return -1;
-  }
-};
-
-// The session in a tab: the one the console started it with, or the one the console-log hook registered for it,
-// whichever wrote last (a /clear starts a new one only the hook sees). Without a transcript yet, the started one.
-function sessionIdOf(handle, events = readEvents()) {
-  const rec = readJson(SESSIONS, {})[handle] ?? null;
-  const hooked = transcriptFor(handle, events);
-  const files = [rec ? transcriptOf(rec.sessionId, rec.cwd) : null, hooked && fs.existsSync(hooked) ? hooked : null].filter(Boolean);
-  const newest = files.sort((a, b) => mtime(b) - mtime(a))[0];
-  return newest ? path.basename(newest, ".jsonl") : rec?.sessionId ?? null;
-}
+const store = sessionStore(SESSIONS);
+const sessionIdOf = store.idOf;
 
 // hc names the program it runs; an omp started through a shell is known by the omp transcript the bridge registered.
 function ompTab(handle, program, events, sessions) {
@@ -329,7 +296,7 @@ export const herdrAppTerminals = {
       return null;
     }
     const ref = a?.agent_session;
-    const file = ref?.kind === "path" ? ref.value : ref?.value ? transcriptOf(ref.value, a.cwd) : null;
+    const file = ref?.kind === "path" ? ref.value : ref?.value ? transcriptOf(ref.value) : null;
     const read = file ? readTranscript(file) : null;
     const last = (read?.entries ?? []).filter((e) => e.type === "user" && !e.isSidechain && isPrompt(e)).at(-1);
     return last ? promptText(last) : null;
@@ -379,7 +346,7 @@ export const herdrAppTerminals = {
     );
     const handle = made.ok ? made.result?.terminal : null;
     if (!handle) return { ok: false, code: made.error?.code ?? "沒有 terminal" };
-    if (sessionId) rememberSession(handle, sessionId, realpath(worktreePath));
+    if (sessionId) store.remember(handle, sessionId, realpath(worktreePath));
     const ready = this.waitReady(handle, timeoutMs);
     return { ok: true, handle, ready: ready.ok, code: ready.ok ? null : ready.code };
   },

@@ -182,10 +182,10 @@ function manager() {
   }
 }
 
-// herdr and the Herdr app open worktrees and tabs the console's own way; Orca does it itself.
-const herdrLike = (m) => m.name === "herdr" || m.name === "herdr-app";
+// herdr, the Herdr app and Rex open worktrees and tabs the console's own way; Orca does it itself.
+const herdrLike = (m) => ["herdr", "herdr-app", "rex"].includes(m.name);
 
-// Where the console puts a new worktree: the Herdr app's own folder for it, or herdr's configured one.
+// Where the console puts a new worktree: the Herdr app's own folder for it, or herdr's configured one (Rex too).
 function newWorktree(m, main, folder) {
   return m.name === "herdr-app" ? path.join(appWorktreeHome(), path.basename(main), folder) : path.join(worktreeHome(), path.basename(main), folder);
 }
@@ -215,6 +215,7 @@ function load(opts, { repoOptional = false } = {}) {
 function screenHint(handle) {
   const name = manager().name;
   if (name === "herdr-app") return `hc read ${handle}`;
+  if (name === "rex") return `rex capture -s ${handle} -b ${handle} --trim`;
   return name === "herdr" ? `herdr pane read ${handle} --source visible` : `orca terminal read --terminal ${handle} --screen`;
 }
 
@@ -1172,7 +1173,7 @@ function open() {
   console.log(`terminal: ${created.handle}`);
 }
 
-// herdr and Herdr app modes' 開工: git worktree, the console's own ticket record, a tab running claude, then the first
+// herdr, Herdr app and Rex modes' 開工: git worktree, the console's own ticket record, a tab running claude, then the first
 // instruction. The Herdr app names the folder after the branch, as its own worktree menu does.
 function start() {
   const text = positionals.join(" ").trim();
@@ -1219,7 +1220,7 @@ async function move() {
   const query = positionals[0];
   if (!query) fail("用法：console.mjs move --repo R <代號>[#n] [--to <工作區名稱>]");
   const m = manager();
-  if (!herdrLike(m)) fail("只有 herdr 與 Herdr app 模式能搬 session");
+  if (!herdrLike(m)) fail("只有 herdr、Herdr app 與 Rex 模式能搬 session");
   const { rows } = load({ withStage: false }, { repoOptional: true });
   const hits = matchSessions(rows, query).filter((h) => h.session?.handle);
   if (hits.length !== 1) fail(`[${query}] ${hits.length === 0 ? "找不到對應的 session" : `對應到 ${hits.length} 個 session，請加 #n`}`);

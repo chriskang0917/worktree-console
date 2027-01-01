@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { freshSessionStart } from "./fresh-check.mjs";
+import { terminalTab } from "./terminal-env.mjs";
 import { watcherPrompt } from "../skills/worktree-console/scripts/lib.mjs";
 import { recordWords } from "../skills/worktree-console/scripts/asked.mjs";
 import { clip, logEvent, managedTarget } from "../skills/worktree-console/scripts/log.mjs";
@@ -43,14 +44,6 @@ function consoleTakeover(handle) {
   }
 }
 
-// Consoles only run in Orca, herdr or the Herdr app, so a session anywhere else has nothing to log.
-function terminalOf() {
-  if (process.env.HERDR_ENV === "1") return { handle: process.env.HERDR_PANE_ID, paneKey: process.env.HERDR_PANE_ID ?? null };
-  if (process.env.HC_TERMINAL_ID) return { handle: process.env.HC_TERMINAL_ID, paneKey: `hc:${process.env.HC_TERMINAL_ID}` };
-  if (process.env.ORCA_TERMINAL_HANDLE) return { handle: process.env.ORCA_TERMINAL_HANDLE, paneKey: process.env.ORCA_PANE_KEY ?? null };
-  return null;
-}
-
 function realpath(p) {
   try {
     return fs.realpathSync(p);
@@ -61,7 +54,7 @@ function realpath(p) {
 
 try {
   const command = process.argv[2];
-  const term = terminalOf();
+  const term = terminalTab();
   const handle = term?.handle;
   const input = readStdin();
   const cwd = input.cwd ? realpath(input.cwd) : null;

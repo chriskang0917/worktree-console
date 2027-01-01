@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseTopics } from "./digest.mjs";
+import { terminalHandle } from "./terminal-env.mjs";
 
 const STATE = "ask-format.json";
 const KEEP = 20;
@@ -10,12 +11,6 @@ const ASKED = /(?:回答|回覆|答覆)\s*(?:這|以下|下面|上面|上述)?\s
 
 const consoleHome = () => process.env.WORKTREE_CONSOLE_HOME || path.join(os.homedir(), ".config", "worktree-console");
 const handoffHome = () => process.env.AUTO_HANDOFF_HOME || path.join(os.homedir(), ".config", "claude-handoff");
-
-function terminalHandle(env = process.env) {
-  if (env.HERDR_ENV === "1") return env.HERDR_PANE_ID || null;
-  if (env.HC_TERMINAL_ID) return env.HC_TERMINAL_ID;
-  return env.ORCA_TERMINAL_HANDLE || null;
-}
 
 function readJson(file, fallback) {
   try {
