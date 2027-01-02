@@ -284,7 +284,7 @@ test("開工：建 worktree、自記票號與需求訪談標記、開分頁啟�
   assert.equal(w.calls().filter((c) => c[0] === "tab" && c[1] === "create").length, 2, "既有 worktree 不再建，只開分頁");
 });
 
-test("開工：新 branch 從遠端最新的預設分支開，不受主資料夾停在哪影響；既有 branch 不動；抓不到遠端就不開工", () => {
+test("開工與暫存 session：新 branch 從遠端最新的預設分支開，不受主資料夾停在哪影響；既有 branch 不動；抓不到遠端就不開工", () => {
   const w = world([]);
   const remote = path.join(w.dir, "remote.git");
   const repo = path.join(w.dir, "repo");
@@ -306,6 +306,12 @@ test("開工：新 branch 從遠端最新的預設分支開，不受主資料夾
   assert.equal(sh(path.join(w.dir, "fresh"), "rev-parse", "HEAD"), sh(other, "rev-parse", "main"));
   assert.equal(sh(repo, "for-each-ref", "--format=%(upstream)", "refs/heads/fix/fresh"), "", "不追蹤 origin/main，免得 push 推到主分支");
 
+  const ask = (nick) => w.run(["ask", "--repo", repo, "--nickname", nick, "--title", "查", "--", "在講什麼？"], { FAKE_HERDR_TRANSCRIPTS: path.join(w.dir, "projects") });
+  const asked = ask("docs");
+  assert.equal(asked.code, 0, asked.out + asked.err);
+  assert.equal(sh(repo, "rev-parse", "ask-docs"), sh(other, "rev-parse", "main"));
+  assert.equal(sh(repo, "for-each-ref", "--format=%(upstream)", "refs/heads/ask-docs"), "");
+
   const kept = sh(repo, "rev-parse", "feat/kept");
   fs.renameSync(remote, `${remote}.gone`);
   assert.equal(begin("feat/kept", "kept").code, 0, "既有 branch 不用抓遠端");
@@ -317,6 +323,9 @@ test("開工：新 branch 從遠端最新的預設分支開，不受主資料夾
   assert.match(offline.out + offline.err, /\[fix\/offline\] 未開工：抓不到遠端最新的預設分支：/);
   assert.equal(fs.existsSync(path.join(w.dir, "offline")), false);
   assert.equal(sh(repo, "branch", "--list", "fix/offline"), "");
+  const askOffline = ask("lost");
+  assert.match(askOffline.out + askOffline.err, /\[lost\] 未開工：抓不到遠端最新的預設分支：/);
+  assert.equal(sh(repo, "branch", "--list", "ask-lost"), "");
   assert.equal(w.calls().slice(tabs).some((c) => c[0] === "tab"), false);
 
   sh(repo, "remote", "remove", "origin");

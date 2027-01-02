@@ -716,8 +716,9 @@ function askHerdr(repo, nick) {
   if (git(repo.main, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]).ok) fail(`[${nick}] 暱稱已被使用，請換一個`);
   rememberRepo(repo.main);
   const want = newWorktree(manager(), repo.main, branch);
+  const base = freshBase(repo.main, nick);
   fs.mkdirSync(path.dirname(want), { recursive: true });
-  const add = git(repo.main, ["worktree", "add", "-b", branch, want]);
+  const add = git(repo.main, ["worktree", "add", "--no-track", "-b", branch, want, base]);
   if (!add.ok) fail(`[${nick}] 未開工：建 worktree 失敗：${add.err}`);
   const target = realpath(want);
   recordWorktree(target, { ticket: null, displayName: nick, interview: false, repo: repo.name });
@@ -1174,16 +1175,18 @@ function open() {
 }
 
 // Where a new branch starts: origin's default branch, fetched just now; without an origin, the local default branch.
-function freshBase(main) {
-  if (!git(main, ["remote", "get-url", "origin"]).ok) return { ok: true, ref: pruneBases(main)?.name ?? "HEAD" };
+function freshBase(main, label) {
+  const stop = (err) => fail(`[${label}] 未開工：抓不到遠端最新的預設分支：${err || "逾時"}`);
+  if (!git(main, ["remote", "get-url", "origin"]).ok) return pruneBases(main)?.name ?? "HEAD";
   const remote = (args) => git(main, args, { timeout: 60000, killSignal: "SIGKILL", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
   const head = remote(["ls-remote", "--symref", "origin", "HEAD"]);
-  if (!head.ok) return { ok: false, err: head.err || "逾時" };
+  if (!head.ok) stop(head.err);
   const name = head.out.match(/^ref: refs\/heads\/(\S+)\tHEAD$/m)?.[1];
-  if (!name) return { ok: false, err: "遠端沒有預設分支" };
+  if (!name) stop("遠端沒有預設分支");
   const ref = `refs/remotes/origin/${name}`;
   const fetched = remote(["fetch", "--quiet", "origin", `+refs/heads/${name}:${ref}`]);
-  return fetched.ok ? { ok: true, ref } : { ok: false, err: fetched.err || "逾時" };
+  if (!fetched.ok) stop(fetched.err);
+  return ref;
 }
 
 // herdr, Herdr app and Rex modes' 開工: git worktree, the console's own ticket record, a tab running claude, then the first
@@ -1208,10 +1211,9 @@ function start() {
   if (!target) {
     const want = values.path ? path.resolve(values.path) : newWorktree(m, main, m.name === "herdr-app" ? branchFolder(values.branch) : values.dir);
     const has = git(main, ["rev-parse", "--verify", "--quiet", `refs/heads/${values.branch}`]).ok;
-    const base = has ? null : freshBase(main);
-    if (base && !base.ok) fail(`[${label}] 未開工：抓不到遠端最新的預設分支：${base.err}`);
+    const base = has ? null : freshBase(main, label);
     fs.mkdirSync(path.dirname(want), { recursive: true });
-    const add = git(main, ["worktree", "add", ...(has ? [want, values.branch] : ["--no-track", "-b", values.branch, want, base.ref])]);
+    const add = git(main, ["worktree", "add", ...(has ? [want, values.branch] : ["--no-track", "-b", values.branch, want, base])]);
     if (!add.ok) fail(`[${label}] 未開工：建 worktree 失敗：${add.err}`);
     target = realpath(want);
     recordWorktree(target, { ticket: values.ticket?.toUpperCase() ?? null, displayName: values.name ?? null, interview: values.interview, repo: path.basename(main) });
