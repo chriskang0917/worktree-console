@@ -371,8 +371,8 @@ function handoffHidden(events) {
   return { handles, panes };
 }
 
-export function git(cwd, args) {
-  const res = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
+export function git(cwd, args, opts = {}) {
+  const res = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", ...opts });
   return { ok: res.status === 0, out: (res.stdout || "").trim(), err: (res.stderr || "").trim() };
 }
 

@@ -284,6 +284,55 @@ test("開工：建 worktree、自記票號與需求訪談標記、開分頁啟�
   assert.equal(w.calls().filter((c) => c[0] === "tab" && c[1] === "create").length, 2, "既有 worktree 不再建，只開分頁");
 });
 
+test("開工與暫存 session：新 branch 從遠端最新的預設分支開，不受主資料夾停在哪影響；既有 branch 不動；抓不到遠端就不開工", () => {
+  const w = world([]);
+  const remote = path.join(w.dir, "remote.git");
+  const repo = path.join(w.dir, "repo");
+  const other = path.join(w.dir, "other");
+  sh(w.dir, "init", "-q", "--bare", "-b", "main", remote);
+  sh(w.dir, "clone", "-q", remote, repo);
+  sh(repo, "commit", "-q", "--allow-empty", "-m", "init");
+  sh(repo, "push", "-q", "origin", "main");
+  sh(w.dir, "clone", "-q", remote, other);
+  sh(other, "commit", "-q", "--allow-empty", "-m", "newer");
+  sh(other, "push", "-q", "origin", "main");
+  sh(repo, "branch", "feat/kept");
+  sh(repo, "switch", "-q", "-c", "feat/elsewhere");
+  sh(repo, "commit", "-q", "--allow-empty", "-m", "elsewhere");
+  const begin = (branch, dir) => w.run(["start", "--repo", repo, "--branch", branch, "--dir", dir, "--path", path.join(w.dir, dir), "--", "做"]);
+
+  const fresh = begin("fix/fresh", "fresh");
+  assert.equal(fresh.code, 0, fresh.out + fresh.err);
+  assert.equal(sh(path.join(w.dir, "fresh"), "rev-parse", "HEAD"), sh(other, "rev-parse", "main"));
+  assert.equal(sh(repo, "for-each-ref", "--format=%(upstream)", "refs/heads/fix/fresh"), "", "不追蹤 origin/main，免得 push 推到主分支");
+
+  const ask = (nick) => w.run(["ask", "--repo", repo, "--nickname", nick, "--title", "查", "--", "在講什麼？"], { FAKE_HERDR_TRANSCRIPTS: path.join(w.dir, "projects") });
+  const asked = ask("docs");
+  assert.equal(asked.code, 0, asked.out + asked.err);
+  assert.equal(sh(repo, "rev-parse", "ask-docs"), sh(other, "rev-parse", "main"));
+  assert.equal(sh(repo, "for-each-ref", "--format=%(upstream)", "refs/heads/ask-docs"), "");
+
+  const kept = sh(repo, "rev-parse", "feat/kept");
+  fs.renameSync(remote, `${remote}.gone`);
+  assert.equal(begin("feat/kept", "kept").code, 0, "既有 branch 不用抓遠端");
+  assert.equal(sh(path.join(w.dir, "kept"), "rev-parse", "HEAD"), kept);
+
+  const tabs = w.calls().length;
+  const offline = begin("fix/offline", "offline");
+  assert.equal(offline.code, 1);
+  assert.match(offline.out + offline.err, /\[fix\/offline\] 未開工：抓不到遠端最新的預設分支：/);
+  assert.equal(fs.existsSync(path.join(w.dir, "offline")), false);
+  assert.equal(sh(repo, "branch", "--list", "fix/offline"), "");
+  const askOffline = ask("lost");
+  assert.match(askOffline.out + askOffline.err, /\[lost\] 未開工：抓不到遠端最新的預設分支：/);
+  assert.equal(sh(repo, "branch", "--list", "ask-lost"), "");
+  assert.equal(w.calls().slice(tabs).some((c) => c[0] === "tab"), false);
+
+  sh(repo, "remote", "remove", "origin");
+  assert.equal(begin("fix/local", "local").code, 0);
+  assert.equal(sh(path.join(w.dir, "local"), "rev-parse", "HEAD"), sh(repo, "rev-parse", "main"), "沒有 origin 就從本機的預設分支開");
+});
+
 test("指揮：選單代按送數字鍵、授權允許送 1 拒絕送 Esc、文字走 agent prompt；blocked 時文字被擋就回未送達", () => {
   const w = standard();
   assert.equal(w.run(["answer", "--repo", app(), "PROJ-201", "b"], { FAKE_HERDR_UNBLOCK: "1", AWAIT_INTERVAL_MS: "10" }).out, "[PROJ-201] 已選擇：顏色→藍");

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.34.1
+
+- fix(console): start new branches from the freshly fetched default branch
+
 ## 1.34.0
 
 - feat(console): the console runs in Rex tabs: kickoff, board, details, commands, answering, handoff, moving and closing work as in herdr, and Rex sessions and tabs you opened yourself are never renamed or closed
