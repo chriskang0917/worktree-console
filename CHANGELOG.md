@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.34.0
+
+- feat(console): the console runs in Rex tabs: kickoff, board, details, commands, answering, handoff, moving and closing work as in herdr, and Rex sessions and tabs you opened yourself are never renamed or closed
+- feat(console): automatic handoff opens the next session in the same Rex session and closes the old tab last
+- refactor(console): the scripts, the hooks and the focus band tell the terminal manager apart by one shared rule
+
 ## 1.33.0
 
 - feat(console): send the console back when a status or advice rests on no recent lookup

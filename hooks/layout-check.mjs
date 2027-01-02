@@ -2,6 +2,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { terminalHandle } from "./terminal-env.mjs";
+
+export { terminalHandle };
 
 const STATE = "layout-check.json";
 const KEEP = 20;
@@ -12,12 +15,6 @@ const LAYOUT = /console\.mjs["']?\s+layout\b/;
 const DETAIL = /console\.mjs["']?\s+detail\b/;
 
 export const consoleHome = () => process.env.WORKTREE_CONSOLE_HOME || path.join(os.homedir(), ".config", "worktree-console");
-
-export function terminalHandle(env = process.env) {
-  if (env.HERDR_ENV === "1") return env.HERDR_PANE_ID || null;
-  if (env.HC_TERMINAL_ID) return env.HC_TERMINAL_ID;
-  return env.ORCA_TERMINAL_HANDLE || null;
-}
 
 function readJson(file, fallback) {
   try {

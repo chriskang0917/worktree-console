@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { withoutTerminal } from "../../../hooks/terminal-env.mjs";
 import { git, homeRunFolder, readNames, repoBase } from "./lib.mjs";
 import { archiveDir, readEntries, readEvents, registeredConsole, transcriptOf } from "./log.mjs";
 import { advisorReady, runAdvisor } from "./advice.mjs";
@@ -73,8 +74,8 @@ export function modelCommand(read = null) {
 
 // No tab of its own and no parent session, so its hooks and records never mix with a real one.
 export function modelEnv() {
-  const env = { ...process.env };
-  for (const k of ["HERDR_ENV", "HERDR_PANE_ID", "HERDR_TAB_ID", "HERDR_WORKSPACE_ID", "HC_TERMINAL_ID", "ORCA_TERMINAL_HANDLE", "ORCA_PANE_KEY", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID"]) delete env[k];
+  const env = withoutTerminal();
+  for (const k of ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID"]) delete env[k];
   return env;
 }
 

@@ -3,6 +3,7 @@ import { loadAppearance, THEMES, type Appearance, type ConsoleTheme } from './co
 import { statusCell, columns, truncateColumns, wrapColumns, wrapRanges } from './status-view.ts'
 import { registerKeepaliveView } from './keepalive-view.tsx'
 import { DIGEST_RULE } from './digest.mjs'
+import { terminalTab } from './terminal-env.mjs'
 import { SUMMARY_MAX_LINES, bandDigestRows, digestRows, parseDigest, summaryLines, type DigestPart } from './session-summary-view.tsx'
 
 // --- The review-sheet screen's rows, as plain data the pane draws. ---
@@ -790,15 +791,21 @@ async function pollRecap($: EngineInterface) {
   $.ui.invalidate('ui.render')
 }
 
-// The tab this session runs in: herdr first, then the Herdr app, then Orca; '' anywhere else.
-async function terminalHandle($: EngineInterface) {
-  if ((await $.env.get('HERDR_ENV')) === '1') return (await $.env.get('HERDR_PANE_ID')) ?? ''
-  return (await $.env.get('HC_TERMINAL_ID')) || ((await $.env.get('ORCA_TERMINAL_HANDLE')) ?? '')
+// The tab this session runs in, by the same rules as the scripts; null outside Orca, herdr, the Herdr app and Rex.
+async function currentTab($: EngineInterface) {
+  return terminalTab({
+    TERM_PROGRAM: await $.env.get('TERM_PROGRAM'),
+    REX_BLOCK: await $.env.get('REX_BLOCK'),
+    HERDR_ENV: await $.env.get('HERDR_ENV'),
+    HERDR_PANE_ID: await $.env.get('HERDR_PANE_ID'),
+    HC_TERMINAL_ID: await $.env.get('HC_TERMINAL_ID'),
+    ORCA_TERMINAL_HANDLE: await $.env.get('ORCA_TERMINAL_HANDLE'),
+  })
 }
 
-// In an Orca, herdr or Herdr app tab, watch this tab's recap files.
+// In an Orca, herdr, Herdr app or Rex tab, watch this tab's recap files.
 async function startRecap($: EngineInterface) {
-  recapHandle = await terminalHandle($)
+  recapHandle = (await currentTab($))?.handle ?? ''
   if (!recapHandle) return
   recapHome = (await $.env.get('WORKTREE_CONSOLE_HOME')) || `${await $.env.get('HOME')}/.config/worktree-console`
   let config = '{}'
@@ -1122,9 +1129,8 @@ function reviewScreen($: EngineInterface, e: any, r: Review, cols: number, theme
 export const register: Register = on => {
   registerKeepaliveView(on)
   on('session.start', async ($, e, next) => {
-    const inHerdr = (await $.env.get('HERDR_ENV')) === '1'
     await startRecap($)
-    if ((await $.env.get('ORCA_TERMINAL_HANDLE')) || inHerdr || (await $.env.get('HC_TERMINAL_ID'))) {
+    if (await currentTab($)) {
       sessionId = await $.session.id().catch(() => '')
       owner = `${sessionId}@${await $.clock.now()}`
       void poll($, true)

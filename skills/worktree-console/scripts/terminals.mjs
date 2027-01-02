@@ -1,24 +1,20 @@
-// The terminal manager the console runs in: Orca, herdr or the Herdr app, picked from the environment, never from a setting.
+// The terminal manager the console runs in: Orca, herdr, the Herdr app or Rex, picked from the environment, never from a setting.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { terminalKind } from "../../../hooks/terminal-env.mjs";
 import { herdrAppTerminals } from "./herdr-app.mjs";
 import { herdrAgent, herdrTerminals } from "./herdr.mjs";
 import { NOTIFICATION, SKIP_PROMPT, promptText, readEntries, readEvents, transcriptFor } from "./log.mjs";
 import { isOmpFile } from "./omp.mjs";
+import { rexTerminals } from "./rex.mjs";
 import { launchArgv } from "./router.mjs";
 
 export const UNSUPPORTED =
-  "worktree-console 只支援 Orca、herdr 與 Herdr app：請在 Orca、herdr 或 Herdr app 的分頁裡執行（環境裡沒有 HERDR_ENV=1、HC_TERMINAL_ID，也沒有 ORCA_TERMINAL_HANDLE）";
+  "worktree-console 只支援 Orca、herdr 與 Herdr app，以及 Rex：請在這四種工具的分頁裡執行（環境裡沒有 TERM_PROGRAM=rex 加 REX_BLOCK、HERDR_ENV=1、HC_TERMINAL_ID，也沒有 ORCA_TERMINAL_HANDLE）";
 
-// The innermost manager wins: herdr run inside a Herdr app terminal is herdr.
-export function terminalKind(env = process.env) {
-  if (env.HERDR_ENV === "1") return "herdr";
-  if (env.HC_TERMINAL_ID) return "herdr-app";
-  if (env.ORCA_TERMINAL_HANDLE) return "orca";
-  return null;
-}
+export { terminalKind };
 
-const MANAGERS = () => ({ herdr: herdrTerminals, "herdr-app": herdrAppTerminals, orca: orcaTerminals });
+const MANAGERS = () => ({ herdr: herdrTerminals, "herdr-app": herdrAppTerminals, rex: rexTerminals, orca: orcaTerminals });
 
 export function terminals(env = process.env) {
   const kind = terminalKind(env);

@@ -83,7 +83,7 @@ const item = (wt, session, over = {}) => {
   assert.ok(r.ok, JSON.stringify(r.problems));
 };
 const clear = () => fs.rmSync(path.join(tmp, "log", "reviews"), { recursive: true, force: true });
-const opened = () => (fs.existsSync(path.join(tmp, "opened")) ? fs.readFileSync(path.join(tmp, "opened"), "utf8").trim().split("\n") : []);
+const opened = () => (fs.existsSync(path.join(tmp, "opened")) ? fs.readFileSync(path.join(tmp, "opened"), "utf8").trim().split("\n").filter(Boolean) : []);
 const shown = () => reviewCells().cells.flatMap((c) => c.items.map((x) => x.question)).sort();
 
 // A session is open while a process of its own runs; the registry has the shape Claude Code writes.

@@ -15,7 +15,7 @@
 
 <p align="center"><b>用一個 Claude Code session 管十幾個：中控台幫你開 session、盯著它們，把每個問題送到你面前。</b></p>
 
-worktree-console 是一個 Claude Code plugin。在 [Orca](https://github.com/stablyai/orca)、[herdr](https://github.com/herdrdev/herdr) 或 Herdr app（herdr 的桌面版）的一個分頁裡打開它，那個 session 就成了你所有 repo 裡每個 worktree 與 Claude Code session 的中控台。
+worktree-console 是一個 Claude Code plugin。在 [Orca](https://github.com/stablyai/orca)、[herdr](https://github.com/herdrdev/herdr) 、Herdr app（herdr 的桌面版）或 Rex 的一個分頁裡打開它，那個 session 就成了你所有 repo 裡每個 worktree 與 Claude Code session 的中控台。
 
 - **丟一張票，就有一個跑起來的 session。** 給它一張 Linear 票（或直接講任務）。它會讀票、找出母票、提議 repo 與 branch 名稱，你確認後就建好 worktree，並在那裡開一個 Claude Code session。
 - **session 自己回報。** watcher 盯著每個 session。哪個停下來問問題、做完了、或要授權，中控台就告訴你是哪張票、它要什麼。
@@ -35,7 +35,7 @@ worktree-console 是一個 Claude Code plugin。在 [Orca](https://github.com/st
 
 需求：
 
-- [Orca](https://github.com/stablyai/orca)、[herdr](https://github.com/herdrdev/herdr) 或 Herdr app。中控台只在它們的分頁裡運作。
+- [Orca](https://github.com/stablyai/orca)、[herdr](https://github.com/herdrdev/herdr)、Herdr app 或 Rex。中控台只在它們的分頁裡運作。
 - [Node.js](https://nodejs.org/) 20 以上。
 - [Claude Code](https://docs.anthropic.com/en/docs/claude-code)。專注模式另需支援 mods 的版本。
 - 選用：透過 Orca 存取 Linear（`orca linear …`），丟票開工時用。
@@ -52,7 +52,7 @@ worktree-console 是一個 Claude Code plugin。在 [Orca](https://github.com/st
 
 ## 使用方式
 
-在 Orca、herdr 或 Herdr app 分頁裡、你的某個 repo 下打開 Claude Code，然後：
+在 Orca、herdr、Herdr app 或 Rex 分頁裡、你的某個 repo 下打開 Claude Code，然後：
 
 | 輸入 | 會發生什麼 |
 | --- | --- |
@@ -94,12 +94,21 @@ advisor 預設不開：沒開之前不預測、不代回，所有題目都當下
 
 ## Herdr app 模式
 
-中控台看環境變數決定用哪個工具：有 `HERDR_ENV=1` 是 herdr，否則有 `HC_TERMINAL_ID` 是 Herdr app，否則有 `ORCA_TERMINAL_HANDLE` 是 Orca。在 Herdr app 的終端機裡再開 herdr，仍算 herdr。開工、看板、詳情、指揮、代答、交棒、搬移、關閉都和 herdr 一樣能用，不同的地方：
+中控台看環境變數決定用哪個工具：`TERM_PROGRAM=rex` 而且有 `REX_BLOCK` 是 Rex，否則有 `HERDR_ENV=1` 是 herdr，否則有 `HC_TERMINAL_ID` 是 Herdr app，否則有 `ORCA_TERMINAL_HANDLE` 是 Orca。在 Herdr app 的終端機裡再開 herdr，仍算 herdr。開工、看板、詳情、指揮、代答、交棒、搬移、關閉都和 herdr 一樣能用，不同的地方：
 
 - **worktree 的位置**固定在 `~/.herdr/worktrees/<repo>/<branch>`，和 Herdr app 內建的 New worktree 同一處；branch 裡的 `/` 換成 `-`。
 - **分頁**開在名稱等於 repo 的 space（沒有就開一個）。Herdr app 開分頁會把畫面切過去，中控台開完會切回你原本看的分頁。
 - **送字**走 herdr-core 的 `hc send`。
 - **看板 pane**：中控台在 Herdr app 裡第一次讀狀態時，把看板 mod 複製到 `~/.config/herdr-app/mods/worktree-board/`，並在中控台的分頁右側切出看板 pane（每個分頁一次，關掉後不再切）。依 repo 分組，每列有狀態圖示、代號、階段、等待時間，下一行是最後動態（例如它問的問題），等你處理的（💬、🔐、⚠️）排在最上面，點一列就切到那個 session 的分頁。看板只讀中控台寫的狀態檔；這份檔案超過 2 分鐘沒更新時，頂部會寫「中控台未在執行，資料停在 HH:MM」，列表變灰。
+
+## Rex 模式
+
+先開一個叫 `console` 的 Rex session（`rex new console`），在那裡打開 Claude Code 啟動中控台。中控台留在你開它的那個 Rex session，只把自己的分頁命名為 `console`。開工、看板、詳情、指揮、代答、交棒、搬移、關閉都和 herdr 一樣能用，不同的地方：
+
+- **分頁**開在標籤等於 repo 名稱的 Rex session（沒有就開一個），每個都有名稱；你正在看的分頁不會被換掉。
+- **你自己的東西不動**：中控台只改名、只關它開的分頁與該 worktree 裡的 claude，不關整個 Rex session。
+- **送字**：子 session 在等授權、停在選單或狀態不明時，中控台不送字，並說明原因。
+- **Rex 沒開**時中控台印 `rex-unreachable` 並停下，不會替你把 Rex 開起來。在 Rex 裡開 herdr 時，仍算 herdr。
 
 ## 安裝 task-list（選用）
 
@@ -239,7 +248,7 @@ cd worktree-console
 npm test
 ```
 
-在 herdr 分頁裡跑測試要用 `env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_WORKSPACE_ID -u HERDR_TAB_ID npm test`；在 Herdr app 分頁裡直接跑也不會碰到真的 Herdr app，測試一開始就清掉 `HC_` 開頭的環境變數。看板 mod 改完要跑 `herdr-app check herdr-app/mods/worktree-board`。專注橫條、`focus-show` 與 `tool-dots` 的測試用 `claude plugin test .`、`claude plugin test mods/focus-show` 與 `claude plugin test mods/tool-dots` 跑。
+在 herdr 或 Rex 分頁裡跑測試要用 `env -u HERDR_ENV -u HERDR_PANE_ID -u HERDR_WORKSPACE_ID -u HERDR_TAB_ID -u TERM_PROGRAM -u REX_BLOCK npm test`；在 Herdr app 分頁裡直接跑也不會碰到真的 Herdr app，測試一開始就清掉 `HC_`、`REX_` 開頭的環境變數與 `TERM_PROGRAM`。看板 mod 改完要跑 `herdr-app check herdr-app/mods/worktree-board`。專注橫條、`focus-show` 與 `tool-dots` 的測試用 `claude plugin test .`、`claude plugin test mods/focus-show` 與 `claude plugin test mods/tool-dots` 跑。
 
 真實終端畫面回歸測試另需 `tmux` 與支援 mods 的 `claude`。單獨執行：`node --test test/worktree-console-focus-terminal.test.mjs`；使用臨時 HOME、假資料及獨立 tmux socket，不讀取現有中控台狀態。本機沒有 `tmux` 時這些測試會略過並寫明原因；CI（設了 `CI` 環境變數）上沒有 `tmux` 則直接失敗。CI 由 `.github/workflows/ci.yml` 執行：安裝固定版本的 `@anthropic-ai/claude-code` 與 `tmux`，跑 `npm test`、`claude plugin test .`、`claude plugin test mods/focus-show` 與 `claude plugin test mods/tool-dots`。
 
