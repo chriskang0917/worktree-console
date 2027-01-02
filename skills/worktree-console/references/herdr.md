@@ -21,7 +21,7 @@
 
 | 指令 | 用途 |
 | --- | --- |
-| `console.mjs start --repo R --branch B --dir <資料夾名稱> [--ticket KEY-n] [--name <名稱>] [--interview] -- <首則指令>` | herdr 模式的開工：建 worktree（預定 repo 已有 worktree 用著 B 就沿用、不改自記紀錄）、自記票號與名稱、在該 repo 的工作區開分頁（分頁名稱與 `claude --name` 都是名稱，沒給名稱就是票號，再沒有就是 branch）啟動 claude、送首則指令。名稱不合格式或撞名印 `[<名稱>] 不能用：<原因>` 並 exit 1，什麼都不建。印 `worktree: <path>` 與 `terminal: <pane id>`；失敗印 `[票號] 未開工：<原因>` 並 exit 1 |
+| `console.mjs start --repo R --branch B --dir <資料夾名稱> [--ticket KEY-n] [--name <名稱>] [--interview] -- <首則指令>` | herdr 模式的開工：建 worktree（預定 repo 已有 worktree 用著 B 就沿用、不改自記紀錄；B 是新 branch 就先抓遠端，從 origin 最新的預設分支開，抓不到就不開工）、自記票號與名稱、在該 repo 的工作區開分頁（分頁名稱與 `claude --name` 都是名稱，沒給名稱就是票號，再沒有就是 branch）啟動 claude、送首則指令。名稱不合格式或撞名印 `[<名稱>] 不能用：<原因>` 並 exit 1，什麼都不建。印 `worktree: <path>` 與 `terminal: <pane id>`；失敗印 `[票號] 未開工：<原因>` 並 exit 1 |
 | `console.mjs open --path P [--continue]` | 在沒有 claude 分頁的 worktree 開一個（`--continue` 接續上次對話），印 `terminal: <pane id>` |
 | `console.mjs move --repo R <代號>[#n] [--to <工作區名稱>]` | 使用者說「把 <代號> 搬到 <工作區>」或「把 <代號> 搬回去」時跑：在目標工作區開新分頁、`--resume` 接續同一段對話、登記到原對話檔與票號，接上後才關舊分頁。不帶 `--to` 搬回 repo 名的工作區（沒有就新開）；`--to` 的工作區不存在就拒絕、不新開；已在目的地就回一句不用搬。只搬停下來的 session（⏸、💬、💤），執行中、等授權、異常一律拒絕。輸出逐字轉貼；失敗時舊分頁保留 |
 | `console.mjs misjudge --repo R <代號>[#n] <實際狀態>` | 使用者說「<代號> 狀態錯了，其實是 X」時跑：記一筆人工誤判（看板當下顯示、herdr 原始狀態、使用者說的實際狀態），輸出逐字轉貼 |

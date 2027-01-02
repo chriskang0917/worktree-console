@@ -1173,6 +1173,19 @@ function open() {
   console.log(`terminal: ${created.handle}`);
 }
 
+// Where a new branch starts: origin's default branch, fetched just now; without an origin, the local default branch.
+function freshBase(main) {
+  if (!git(main, ["remote", "get-url", "origin"]).ok) return { ok: true, ref: pruneBases(main)?.name ?? "HEAD" };
+  const remote = (args) => git(main, args, { timeout: 60000, killSignal: "SIGKILL", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  const head = remote(["ls-remote", "--symref", "origin", "HEAD"]);
+  if (!head.ok) return { ok: false, err: head.err || "逾時" };
+  const name = head.out.match(/^ref: refs\/heads\/(\S+)\tHEAD$/m)?.[1];
+  if (!name) return { ok: false, err: "遠端沒有預設分支" };
+  const ref = `refs/remotes/origin/${name}`;
+  const fetched = remote(["fetch", "--quiet", "origin", `+refs/heads/${name}:${ref}`]);
+  return fetched.ok ? { ok: true, ref } : { ok: false, err: fetched.err || "逾時" };
+}
+
 // herdr, Herdr app and Rex modes' 開工: git worktree, the console's own ticket record, a tab running claude, then the first
 // instruction. The Herdr app names the folder after the branch, as its own worktree menu does.
 function start() {
@@ -1195,8 +1208,10 @@ function start() {
   if (!target) {
     const want = values.path ? path.resolve(values.path) : newWorktree(m, main, m.name === "herdr-app" ? branchFolder(values.branch) : values.dir);
     const has = git(main, ["rev-parse", "--verify", "--quiet", `refs/heads/${values.branch}`]).ok;
+    const base = has ? null : freshBase(main);
+    if (base && !base.ok) fail(`[${label}] 未開工：抓不到遠端最新的預設分支：${base.err}`);
     fs.mkdirSync(path.dirname(want), { recursive: true });
-    const add = git(main, ["worktree", "add", ...(has ? [want, values.branch] : ["-b", values.branch, want])]);
+    const add = git(main, ["worktree", "add", ...(has ? [want, values.branch] : ["--no-track", "-b", values.branch, want, base.ref])]);
     if (!add.ok) fail(`[${label}] 未開工：建 worktree 失敗：${add.err}`);
     target = realpath(want);
     recordWorktree(target, { ticket: values.ticket?.toUpperCase() ?? null, displayName: values.name ?? null, interview: values.interview, repo: path.basename(main) });
